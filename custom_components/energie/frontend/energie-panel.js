@@ -721,12 +721,12 @@ class EnergiePanel extends HTMLElement {
       zon === null ? "" : `<div class="sub"><i class="stip" style="background:var(--en-zon)"></i> zon ${kw(Math.max(0, zon))}</div>`,
       huis === null ? "" : `<div class="sub"><i class="stip" style="background:var(--en-huis)"></i> huis ${kw(huis)}</div>`,
       gasUur === null ? "" : `<div class="sub"><i class="stip" style="background:var(--en-gas)"></i> gas ${m3(gasUur)}/uur</div>`,
-      prijs === null ? "" : `<div class="sub">prijs € ${fmt(prijs, 3)}/kWh</div>`,
     ].join("");
     return `<section class="kaart held-net">
       <div>
         <div class="label"><span class="live"></span>${net !== null && net < 0 ? "Teruglevering" : "Afname van het net"} nu</div>
         <div class="groot">${net === null ? "–" : fmt(Math.abs(net) / 1000, 2)} <small>kW</small></div>
+        ${prijs === null ? "" : `<div class="sub">prijs € ${fmt(prijs, 3)}/kWh</div>`}
       </div>
       <div class="rechts">${regels}</div>
     </section>`;
@@ -907,11 +907,9 @@ class EnergiePanel extends HTMLElement {
       delen.push(`<text x="${f(xs[i])}" y="${f(yBot + r + 15)}" class="bol-label" text-anchor="middle">${esc(o.naam)}</text>`);
       delen.push(`<text x="${f(xs[i])}" y="${f(yBot + r + 29)}" class="as" text-anchor="middle">${fmt(procent(o.v, huis))}%</text>`);
     });
-    const overigeApparaten = b.apparaten.filter((a) => !a.binnen && !this._groep(a.naam));
     return `<section class="kaart">
       <h2>Waar ging de energie heen ${this._periodeNaam()}</h2>
       <div class="grafiek"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Energieverdeling: ${onder.map((o) => `${o.naam} ${kwh(o.v)}`).join(", ")}">${delen.join("")}</svg></div>
-      <p class="sub">${metZon ? `${fmt(procent(zelf, huis))}% van het huis kwam uit eigen zon. ` : ""}Stippen lopen waar nu energie stroomt. Overig is alles wat niet apart gemeten wordt${overigeApparaten.length ? `, waaronder ${overigeApparaten.map((a) => esc(a.naam.replace(/\s*\(.*\)$/, "").toLowerCase())).join(" en ")}` : ""}.</p>
     </section>`;
   }
 
