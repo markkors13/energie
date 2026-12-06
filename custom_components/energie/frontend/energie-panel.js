@@ -716,10 +716,12 @@ class EnergiePanel extends HTMLElement {
     let huis = this._watt("thuisverbruik");
     if (huis === null && net !== null && zon !== null) huis = Math.max(0, zon + net);
     const gasUur = metGas ? this._gasUur() : null;
+    const prijs = this._bronnen ? this._prijs(this._bronnen.stroomprijs, this._bronnen.vasteStroomprijs) : null;
     const regels = [
       zon === null ? "" : `<div class="sub"><i class="stip" style="background:var(--en-zon)"></i> zon ${kw(Math.max(0, zon))}</div>`,
       huis === null ? "" : `<div class="sub"><i class="stip" style="background:var(--en-huis)"></i> huis ${kw(huis)}</div>`,
       gasUur === null ? "" : `<div class="sub"><i class="stip" style="background:var(--en-gas)"></i> gas ${m3(gasUur)}/uur</div>`,
+      prijs === null ? "" : `<div class="sub">prijs € ${fmt(prijs, 3)}/kWh</div>`,
     ].join("");
     return `<section class="kaart held-net">
       <div>
