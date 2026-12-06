@@ -25,8 +25,10 @@ zonnevermogen, thuisverbruik en per fase het vermogen en de stroom.
 ## Paneel
 
 - **Overzicht**: netvermogen nu, kosten (stroom en gas), verbruik met het deel
-  uit eigen zon, gas, en het verbruik per apparaat, voor vandaag, deze week,
-  maand of dit jaar.
+  uit eigen zon, gas, een stroomdiagram (zon en net → huis → verwarming, warm
+  water, laadpaal/auto en overig, met teruglevering apart) en het verbruik per
+  apparaat, voor vandaag, deze week, maand of dit jaar. De groepen worden
+  herkend aan de apparaatnamen in de energie-instellingen.
 - **Stroom**: het netvermogen van het afgelopen uur (live), de belasting per
   fase, afname en teruglevering per uur, dag of maand met de zon als lijn, de
   verdeling over dal- en normaaltarief, netto kosten en de stroomprijs van
