@@ -1,0 +1,52 @@
+{
+  "config": {
+    "abort": {
+      "single_instance_allowed": "Energie is already configured."
+    },
+    "error": {
+      "entiteit_onbekend": "This entity does not exist in Home Assistant."
+    },
+    "step": {
+      "user": {
+        "title": "Set up Energie",
+        "description": "Energy sources, devices and prices come from the Home Assistant energy settings. Choose the live power sensors here; all are optional.",
+        "data": {
+          "net_vermogen": "Grid power (sensor, W, positive = import)",
+          "zon_vermogen": "Solar power (sensor, W)",
+          "thuisverbruik": "Home consumption (sensor, W)",
+          "fase_vermogen_1": "Phase L1 power (sensor, W)",
+          "fase_vermogen_2": "Phase L2 power (sensor, W)",
+          "fase_vermogen_3": "Phase L3 power (sensor, W)",
+          "fase_stroom_1": "Phase L1 current (sensor, A)",
+          "fase_stroom_2": "Phase L2 current (sensor, A)",
+          "fase_stroom_3": "Phase L3 current (sensor, A)"
+        }
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "entiteit_onbekend": "This entity does not exist in Home Assistant."
+    },
+    "step": {
+      "init": {
+        "title": "Energie options",
+        "data": {
+          "hoofdzekering_a": "Main fuse per phase",
+          "net_vermogen": "Grid power (sensor, W, positive = import)",
+          "zon_vermogen": "Solar power (sensor, W)",
+          "thuisverbruik": "Home consumption (sensor, W)",
+          "fase_vermogen_1": "Phase L1 power (sensor, W)",
+          "fase_vermogen_2": "Phase L2 power (sensor, W)",
+          "fase_vermogen_3": "Phase L3 power (sensor, W)",
+          "fase_stroom_1": "Phase L1 current (sensor, A)",
+          "fase_stroom_2": "Phase L2 current (sensor, A)",
+          "fase_stroom_3": "Phase L3 current (sensor, A)"
+        },
+        "data_description": {
+          "hoofdzekering_a": "Full scale of the phase load bars."
+        }
+      }
+    }
+  }
+}

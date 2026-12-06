@@ -1,0 +1,52 @@
+{
+  "config": {
+    "abort": {
+      "single_instance_allowed": "Energie is al ingesteld."
+    },
+    "error": {
+      "entiteit_onbekend": "Deze entiteit bestaat niet in Home Assistant."
+    },
+    "step": {
+      "user": {
+        "title": "Energie instellen",
+        "description": "Energiebronnen, apparaten en prijzen komen uit de energie-instellingen van Home Assistant. Kies hier de sensoren voor het actuele vermogen; ze zijn allemaal optioneel.",
+        "data": {
+          "net_vermogen": "Netvermogen (sensor, W, positief = afname)",
+          "zon_vermogen": "Zonnevermogen (sensor, W)",
+          "thuisverbruik": "Thuisverbruik (sensor, W)",
+          "fase_vermogen_1": "Vermogen fase L1 (sensor, W)",
+          "fase_vermogen_2": "Vermogen fase L2 (sensor, W)",
+          "fase_vermogen_3": "Vermogen fase L3 (sensor, W)",
+          "fase_stroom_1": "Stroom fase L1 (sensor, A)",
+          "fase_stroom_2": "Stroom fase L2 (sensor, A)",
+          "fase_stroom_3": "Stroom fase L3 (sensor, A)"
+        }
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "entiteit_onbekend": "Deze entiteit bestaat niet in Home Assistant."
+    },
+    "step": {
+      "init": {
+        "title": "Opties Energie",
+        "data": {
+          "hoofdzekering_a": "Hoofdzekering per fase",
+          "net_vermogen": "Netvermogen (sensor, W, positief = afname)",
+          "zon_vermogen": "Zonnevermogen (sensor, W)",
+          "thuisverbruik": "Thuisverbruik (sensor, W)",
+          "fase_vermogen_1": "Vermogen fase L1 (sensor, W)",
+          "fase_vermogen_2": "Vermogen fase L2 (sensor, W)",
+          "fase_vermogen_3": "Vermogen fase L3 (sensor, W)",
+          "fase_stroom_1": "Stroom fase L1 (sensor, A)",
+          "fase_stroom_2": "Stroom fase L2 (sensor, A)",
+          "fase_stroom_3": "Stroom fase L3 (sensor, A)"
+        },
+        "data_description": {
+          "hoofdzekering_a": "Volle schaal van de fasebalken."
+        }
+      }
+    }
+  }
+}

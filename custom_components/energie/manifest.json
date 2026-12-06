@@ -1,0 +1,22 @@
+{
+  "domain": "energie",
+  "name": "Energie",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "panel_custom",
+    "websocket_api",
+    "history",
+    "recorder",
+    "energy"
+  ],
+  "documentation": "https://github.com/OWNER/energie",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/OWNER/energie/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}
