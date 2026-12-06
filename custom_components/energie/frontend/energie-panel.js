@@ -780,14 +780,15 @@ class EnergiePanel extends HTMLElement {
     return null;
   }
 
-  // Sankey: zon en net → huis → grootverbruikers, teruglevering apart.
+  // Bollen zoals in het energiedashboard: zon boven, net – huis – gas in het
+  // midden, de grootverbruikers eronder, met bewegende stippen op de lijnen.
   _stroomverdeling(c) {
     const b = this._bronnen;
     if (!c || !b.afname.length || !(c.verbruik > 0)) return "";
     const GROEPEN = [
       ["verwarming", "Verwarming", "#e8604c"],
       ["water", "Warm water", "#ec407a"],
-      ["laden", "Laadpaal / auto", "#26a69a"],
+      ["laden", "Laadpaal", "#26a69a"],
       ["koelen", "Koelen", "#4dd0e1"],
     ];
     const per = {};
@@ -799,88 +800,85 @@ class EnergiePanel extends HTMLElement {
       per[g] = (per[g] || 0) + Math.max(0, v);
     }
     const huis = c.verbruik;
-    const rechts = GROEPEN.filter(([id]) => per[id] > huis * 0.002).map(([id, naam, kleur]) => ({ naam, kleur, v: per[id] }));
-    const gemeten = som(rechts.map((r) => r.v));
-    // Meet een apparaat meer dan het huis (afrondingen), schaal dan terug.
-    if (gemeten > huis) rechts.forEach((r) => (r.v *= huis / gemeten));
-    const overig = Math.max(0, huis - Math.min(gemeten, huis));
-    if (overig > huis * 0.002 || !rechts.length) rechts.push({ naam: "Overig", kleur: "#9e9e9e", v: overig });
-    rechts.forEach((r) => (r.pct = procent(r.v, huis)));
+    // Koelen alleen als er gekoeld is; de andere groepen altijd (als ze bestaan).
+    const onder = GROEPEN.filter(([id]) => per[id] !== undefined && (id !== "koelen" || per[id] > huis * 0.002))
+      .map(([id, naam, kleur]) => ({ naam, kleur, v: per[id] }));
+    const gemeten = som(onder.map((r) => r.v));
+    if (gemeten > huis) onder.forEach((r) => (r.v *= huis / gemeten));
+    onder.push({ naam: "Overig", kleur: "#9e9e9e", v: Math.max(0, huis - Math.min(gemeten, huis)) });
     const zelf = Math.max(0, c.zelf ?? 0);
-    const terug = c.zon === null ? 0 : Math.min(Math.max(0, c.terug ?? 0), Math.max(0, c.zon));
-    const links = [
-      ...(c.zon === null || zelf + terug <= 0 ? [] : [{ id: "zon", naam: "Zon", kleur: "var(--en-zon)", v: zelf + terug }]),
-      { id: "net", naam: "Net", kleur: "var(--en-net)", v: Math.max(0, c.afname ?? 0) },
-    ];
+    const terug = Math.max(0, c.terug ?? 0);
+    const afname = Math.max(0, c.afname ?? 0);
+    const metZon = c.zon !== null;
+    const metGas = b.gas.length > 0 && c.gas !== null;
 
     const W = Math.max(300, Math.round(this._grafiekBreedte));
     const smal = W < 500;
-    const ml = smal ? 70 : 110, mr = smal ? 112 : 150;
-    const balk = 10, tussen = 8, slotMin = 34;
-    const totaal = huis + terug;
-    const s = (smal ? 190 : 230) / totaal;
-    const xl = ml, xr = W - mr - balk, xm = Math.round((xl + xr) / 2);
-    const top = 6;
-    // Rechterkolom: teruglevering bovenaan, dan de groepen.
-    let y = top;
-    const plek = (r) => {
-      r.h = Math.max(2, r.v * s);
-      const slot = Math.max(r.h, slotMin);
-      r.y = y + (slot - r.h) / 2;
-      r.ly = y + slot / 2;
-      y += slot + tussen;
-    };
-    const terugNode = terug > 0 ? { naam: "Teruglevering", kleur: "var(--en-terug)", v: terug, pct: null } : null;
-    if (terugNode) plek(terugNode);
-    const groepenTop = y;
-    rechts.forEach(plek);
-    const rechtsEind = y - tussen;
-    // Linkerkolom.
-    y = top;
-    links.forEach(plek);
-    const linksEind = y - tussen;
-    // Huis in het midden, onder de terugleverband, gecentreerd op de groepen.
-    const hh = huis * s;
-    const hy = Math.max(groepenTop, (groepenTop + rechtsEind) / 2 - hh / 2);
-    const H = Math.ceil(Math.max(rechtsEind, linksEind, hy + hh + 22) + 4);
+    const binnen = Math.min(W, 560);
+    const x0 = (W - binnen) / 2;
+    const R = smal ? 37 : 44;
+    const xL = x0 + R + 2, xM = W / 2, xR = x0 + binnen - R - 2;
+    const yTop = metZon ? R + 2 : -R;
+    const yMid = metZon ? yTop + 2 * R + (smal ? 40 : 52) : R + 2;
+    const stap = binnen / onder.length;
+    const r = Math.min(smal ? 29 : 34, stap / 2 - 5);
+    const yBot = yMid + R + (smal ? 56 : 68) + r;
+    const H = Math.ceil(yBot + r + 36);
+    const f = (n) => n.toFixed(1);
 
-    const band = (x1, y1, h1, x2, y2, h2, kleur) => {
-      const mx = (x1 + x2) / 2;
-      const f = (n) => n.toFixed(1);
-      return `<path d="M${f(x1)} ${f(y1)}C${f(mx)} ${f(y1)} ${f(mx)} ${f(y2)} ${f(x2)} ${f(y2)}L${f(x2)} ${f(y2 + h2)}C${f(mx)} ${f(y2 + h2)} ${f(mx)} ${f(y1 + h1)} ${f(x1)} ${f(y1 + h1)}Z" class="sankey-band" style="fill:${kleur}"/>`;
-    };
     const delen = [];
-    // Bronnen → huis (en zon → teruglevering).
-    let hIn = hy;
-    for (const l of links) {
-      let ly = l.y;
-      if (l.id === "zon" && terugNode) {
-        const h = terug * s * (l.h / (l.v * s));
-        delen.push(band(xl + balk, ly, h, xr, terugNode.y, terugNode.h, l.kleur));
-        ly += h;
-      }
-      const naarHuis = (l.id === "zon" ? zelf : l.v) * s * (l.h / (l.v * s || 1));
-      if (naarHuis > 0) delen.push(band(xl + balk, ly, naarHuis, xm, hIn, naarHuis, l.kleur));
-      hIn += naarHuis;
+    const lijn = (pad, kleur, actief, terugwaarts = false) => {
+      delen.push(`<path d="${pad}" class="bol-lijn" style="stroke:${kleur}"/>`);
+      if (actief) delen.push(`<circle r="3" style="fill:${kleur}"><animateMotion dur="2.4s" repeatCount="indefinite" path="${pad}"${terugwaarts ? ' keyPoints="1;0" keyTimes="0;1" calcMode="linear"' : ""}/></circle>`);
+    };
+    // Lijnen eerst, de bollen eroverheen.
+    if (metZon) {
+      lijn(`M${f(xM)} ${f(yTop + R)}L${f(xM)} ${f(yMid - R)}`, "var(--en-zon)", zelf > 0);
+      const a = Math.PI * 0.75;
+      lijn(`M${f(xM + R * Math.cos(a))} ${f(yTop + R * Math.sin(a))}Q${f(xL)} ${f(yTop + R * 0.7)} ${f(xL)} ${f(yMid - R)}`, "var(--en-terug)", terug > 0);
     }
-    // Huis → groepen.
-    let hUit = hy;
-    for (const r of rechts) {
-      const h = r.v * s;
-      if (h > 0) delen.push(band(xm + balk, hUit, h, xr, r.y + (r.h - Math.max(h, 0)) / 2, h, r.kleur));
-      hUit += h;
-    }
-    const knoop = (x, n) => `<rect x="${x}" y="${n.y.toFixed(1)}" width="${balk}" height="${n.h.toFixed(1)}" rx="2" style="fill:${n.kleur}"/>`;
-    const label = (x, n, anker) => `<text x="${x}" y="${(n.ly - 3).toFixed(1)}" class="sankey-naam" text-anchor="${anker}">${esc(n.naam)}</text>
-      <text x="${x}" y="${(n.ly + 11).toFixed(1)}" class="as" text-anchor="${anker}">${kwh(n.v)}${n.pct !== null && n.pct !== undefined ? ` · ${fmt(n.pct)}%` : ""}</text>`;
-    for (const l of links) delen.push(knoop(xl, l), label(xl - 6, l, "end"));
-    for (const r of [...(terugNode ? [terugNode] : []), ...rechts]) delen.push(knoop(xr, r), label(xr + balk + 6, r, "start"));
-    delen.push(`<rect x="${xm}" y="${hy.toFixed(1)}" width="${balk}" height="${hh.toFixed(1)}" rx="2" style="fill:var(--en-huis)"/>`);
-    delen.push(`<text x="${xm + balk / 2}" y="${(hy + hh + 15).toFixed(1)}" class="sankey-naam" text-anchor="middle">Huis ${kwh(huis)}</text>`);
+    lijn(`M${f(xL + R)} ${f(yMid)}L${f(xM - R)} ${f(yMid)}`, "var(--en-net)", afname > 0);
+    if (metGas) lijn(`M${f(xR - R)} ${f(yMid)}L${f(xM + R)} ${f(yMid)}`, "var(--en-gas)", c.gas > 0);
+    const xs = onder.map((_, i) => x0 + stap * (i + 0.5));
+    onder.forEach((o, i) => {
+      const xi = xs[i];
+      const midden = (yMid + R + yBot - r) / 2;
+      lijn(`M${f(xM)} ${f(yMid + R)}C${f(xM)} ${f(midden)} ${f(xi)} ${f(midden)} ${f(xi)} ${f(yBot - r)}`, o.kleur, o.v > 0);
+    });
+
+    const bol = (x, y, straal, kleur, regels, extra = "") => {
+      delen.push(`<circle cx="${f(x)}" cy="${f(y)}" r="${straal}" class="bol" style="stroke:${kleur}"/>${extra}`);
+      const hoogte = 15;
+      const start = y - ((regels.length - 1) * hoogte) / 2;
+      regels.forEach(([tekst, klasse, kleurTekst], i) => {
+        delen.push(`<text x="${f(x)}" y="${f(start + i * hoogte + 4)}" class="${klasse}" text-anchor="middle"${kleurTekst ? ` style="fill:${kleurTekst}"` : ""}>${tekst}</text>`);
+      });
+    };
+    const getalKwh = (v) => esc(kwh(v).replace(" kWh", ""));
+    if (metZon) bol(xM, yTop, R, "var(--en-zon)", [["Zon", "bol-naam"], [getalKwh(c.zon), "bol-waarde"], ["kWh", "bol-naam"]]);
+    bol(xL, yMid, R, "var(--en-net)", [
+      ["Net", "bol-naam"],
+      [`→ ${getalKwh(afname)}`, "bol-waarde"],
+      ...(metZon || terug ? [[`← ${getalKwh(terug)}`, "bol-waarde", "var(--en-terug)"]] : [["kWh", "bol-naam"]]),
+    ]);
+    if (metGas) bol(xR, yMid, R, "var(--en-gas)", [["Gas", "bol-naam"], [esc(m3(c.gas).replace(" m³", "")), "bol-waarde"], ["m³", "bol-naam"]]);
+    // Huisring verdeeld naar herkomst: zon en net.
+    const omtrek = 2 * Math.PI * R;
+    const zonDeel = huis ? (zelf / huis) * omtrek : 0;
+    const ring = metZon && zonDeel > 0
+      ? `<circle cx="${f(xM)}" cy="${f(yMid)}" r="${R}" class="bol-ring" style="stroke:var(--en-zon);stroke-dasharray:${f(zonDeel)} ${f(omtrek)}" transform="rotate(-90 ${f(xM)} ${f(yMid)})"/>`
+      : "";
+    bol(xM, yMid, R, "var(--en-net)", [["Huis", "bol-naam"], [getalKwh(huis), "bol-waarde"], ["kWh", "bol-naam"]], ring);
+    onder.forEach((o, i) => {
+      bol(xs[i], yBot, r, o.kleur, [[getalKwh(o.v), "bol-waarde"], ["kWh", "bol-naam"]]);
+      delen.push(`<text x="${f(xs[i])}" y="${f(yBot + r + 15)}" class="bol-label" text-anchor="middle">${esc(o.naam)}</text>`);
+      delen.push(`<text x="${f(xs[i])}" y="${f(yBot + r + 29)}" class="as" text-anchor="middle">${fmt(procent(o.v, huis))}%</text>`);
+    });
+    const overigeApparaten = b.apparaten.filter((a) => !a.binnen && !this._groep(a.naam));
     return `<section class="kaart">
-      <h2>Waar ging de stroom heen ${this._periodeNaam()}</h2>
-      <div class="grafiek"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stroomverdeling: ${rechts.map((r) => `${r.naam} ${kwh(r.v)}`).join(", ")}">${delen.join("")}</svg></div>
-      <p class="sub">Overig is alles wat niet apart gemeten wordt${b.apparaten.some((a) => !a.binnen && !this._groep(a.naam)) ? `, waaronder ${b.apparaten.filter((a) => !a.binnen && !this._groep(a.naam)).map((a) => esc(a.naam.replace(/\s*\(.*\)$/, "").toLowerCase())).join(" en ")}` : ""}.</p>
+      <h2>Waar ging de energie heen ${this._periodeNaam()}</h2>
+      <div class="grafiek"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Energieverdeling: ${onder.map((o) => `${o.naam} ${kwh(o.v)}`).join(", ")}">${delen.join("")}</svg></div>
+      <p class="sub">${metZon ? `${fmt(procent(zelf, huis))}% van het huis kwam uit eigen zon. ` : ""}Overig is alles wat niet apart gemeten wordt${overigeApparaten.length ? `, waaronder ${overigeApparaten.map((a) => esc(a.naam.replace(/\s*\(.*\)$/, "").toLowerCase())).join(" en ")}` : ""}.</p>
     </section>`;
   }
 
@@ -1330,8 +1328,12 @@ const CSS = `
   .raster-lijn { stroke: var(--en-rand); stroke-width: 1; }
   .nul-lijn { stroke: var(--secondary-text-color); stroke-width: 1; opacity: .6; }
   .nu-lijn { stroke: var(--secondary-text-color); stroke-width: 1; stroke-dasharray: 2 3; }
-  .sankey-band { opacity: .4; }
-  .sankey-naam { font-size: 12px; fill: var(--primary-text-color); }
+  .bol { fill: var(--en-kaart); stroke-width: 2.5; }
+  .bol-ring { fill: none; stroke-width: 2.5; }
+  .bol-lijn { fill: none; stroke-width: 1.5; opacity: .55; }
+  .bol-naam { font-size: 10px; fill: var(--secondary-text-color); }
+  .bol-waarde { font-size: 13px; font-weight: 500; fill: var(--primary-text-color); }
+  .bol-label { font-size: 12px; fill: var(--primary-text-color); }
   .as { font-size: 11px; fill: var(--secondary-text-color); }
   .as-l { text-anchor: end; }
   .as-m { text-anchor: middle; }
