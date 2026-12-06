@@ -781,6 +781,33 @@ class EnergiePanel extends HTMLElement {
     return null;
   }
 
+  // Wat er op dit moment stroomt, voor de stippen: momentwaarden waar die
+  // er zijn, anders of een meter de afgelopen minuten is opgelopen.
+  _stroomtNu() {
+    const DREMPEL = 20;
+    const net = this._watt("net_vermogen");
+    const zon = this._watt("zon_vermogen");
+    let huis = this._watt("thuisverbruik");
+    if (huis === null && net !== null && zon !== null) huis = zon + net;
+    const opgelopen = (id, minuten) => this._stand && this._sinds(id, Date.now() - minuten * MIN) > 0;
+    const meter = (id) => opgelopen(id, 10);
+    const b = this._bronnen;
+    // Zonder netvermogen: kijken of de meters zelf oplopen.
+    const afname = net !== null ? net > DREMPEL : b.afname.some(meter);
+    const terug = net !== null ? net < -DREMPEL : b.terug.some(meter);
+    const zonNu = zon !== null ? zon > DREMPEL : b.zon.some(meter);
+    return {
+      afname,
+      terug,
+      // Zon naar huis: wat er van de opwek niet teruggeleverd wordt.
+      zonHuis: zonNu && (zon === null || net === null || zon + Math.min(0, net) > DREMPEL),
+      // De gasmeter meldt eens per vijf minuten: ruimer venster.
+      gas: b.gas.some((id) => opgelopen(id, 15)),
+      huis: huis !== null ? huis > DREMPEL : afname || zonNu,
+      meter,
+    };
+  }
+
   // Bollen zoals in het energiedashboard: zon boven, net – huis – gas in het
   // midden, de grootverbruikers eronder, met bewegende stippen op de lijnen.
   _stroomverdeling(c) {
@@ -793,17 +820,19 @@ class EnergiePanel extends HTMLElement {
       ["koelen", "Koelen", "#4dd0e1"],
     ];
     const per = {};
+    const ids = {};
     for (const a of b.apparaten) {
       if (a.binnen) continue;
       const g = this._groep(a.naam);
       const v = this._totaal(a.id);
       if (!g || v === null) continue;
       per[g] = (per[g] || 0) + Math.max(0, v);
+      (ids[g] ||= []).push(a.id);
     }
     const huis = c.verbruik;
     // Koelen alleen als er gekoeld is; de andere groepen altijd (als ze bestaan).
     const onder = GROEPEN.filter(([id]) => per[id] !== undefined && (id !== "koelen" || per[id] > huis * 0.002))
-      .map(([id, naam, kleur]) => ({ naam, kleur, v: per[id] }));
+      .map(([id, naam, kleur]) => ({ naam, kleur, v: per[id], ids: ids[id] }));
     const gemeten = som(onder.map((r) => r.v));
     if (gemeten > huis) onder.forEach((r) => (r.v *= huis / gemeten));
     onder.push({ naam: "Overig", kleur: "#9e9e9e", v: Math.max(0, huis - Math.min(gemeten, huis)) });
@@ -812,6 +841,7 @@ class EnergiePanel extends HTMLElement {
     const afname = Math.max(0, c.afname ?? 0);
     const metZon = c.zon !== null;
     const metGas = b.gas.length > 0 && c.gas !== null;
+    const nu = this._stroomtNu();
 
     const W = Math.max(300, Math.round(this._grafiekBreedte));
     const smal = W < 500;
@@ -834,17 +864,17 @@ class EnergiePanel extends HTMLElement {
     };
     // Lijnen eerst, de bollen eroverheen.
     if (metZon) {
-      lijn(`M${f(xM)} ${f(yTop + R)}L${f(xM)} ${f(yMid - R)}`, "var(--en-zon)", zelf > 0);
+      lijn(`M${f(xM)} ${f(yTop + R)}L${f(xM)} ${f(yMid - R)}`, "var(--en-zon)", nu.zonHuis);
       const a = Math.PI * 0.75;
-      lijn(`M${f(xM + R * Math.cos(a))} ${f(yTop + R * Math.sin(a))}Q${f(xL)} ${f(yTop + R * 0.7)} ${f(xL)} ${f(yMid - R)}`, "var(--en-terug)", terug > 0);
+      lijn(`M${f(xM + R * Math.cos(a))} ${f(yTop + R * Math.sin(a))}Q${f(xL)} ${f(yTop + R * 0.7)} ${f(xL)} ${f(yMid - R)}`, "var(--en-terug)", nu.terug);
     }
-    lijn(`M${f(xL + R)} ${f(yMid)}L${f(xM - R)} ${f(yMid)}`, "var(--en-net)", afname > 0);
-    if (metGas) lijn(`M${f(xR - R)} ${f(yMid)}L${f(xM + R)} ${f(yMid)}`, "var(--en-gas)", c.gas > 0);
+    lijn(`M${f(xL + R)} ${f(yMid)}L${f(xM - R)} ${f(yMid)}`, "var(--en-net)", nu.afname);
+    if (metGas) lijn(`M${f(xR - R)} ${f(yMid)}L${f(xM + R)} ${f(yMid)}`, "var(--en-gas)", nu.gas);
     const xs = onder.map((_, i) => x0 + stap * (i + 0.5));
     onder.forEach((o, i) => {
       const xi = xs[i];
       const midden = (yMid + R + yBot - r) / 2;
-      lijn(`M${f(xM)} ${f(yMid + R)}C${f(xM)} ${f(midden)} ${f(xi)} ${f(midden)} ${f(xi)} ${f(yBot - r)}`, o.kleur, o.v > 0);
+      lijn(`M${f(xM)} ${f(yMid + R)}C${f(xM)} ${f(midden)} ${f(xi)} ${f(midden)} ${f(xi)} ${f(yBot - r)}`, o.kleur, o.ids ? o.ids.some((id) => nu.meter(id)) : nu.huis);
     });
 
     const bol = (x, y, straal, kleur, regels, extra = "") => {
@@ -879,7 +909,7 @@ class EnergiePanel extends HTMLElement {
     return `<section class="kaart">
       <h2>Waar ging de energie heen ${this._periodeNaam()}</h2>
       <div class="grafiek"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Energieverdeling: ${onder.map((o) => `${o.naam} ${kwh(o.v)}`).join(", ")}">${delen.join("")}</svg></div>
-      <p class="sub">${metZon ? `${fmt(procent(zelf, huis))}% van het huis kwam uit eigen zon. ` : ""}Overig is alles wat niet apart gemeten wordt${overigeApparaten.length ? `, waaronder ${overigeApparaten.map((a) => esc(a.naam.replace(/\s*\(.*\)$/, "").toLowerCase())).join(" en ")}` : ""}.</p>
+      <p class="sub">${metZon ? `${fmt(procent(zelf, huis))}% van het huis kwam uit eigen zon. ` : ""}Stippen lopen waar nu energie stroomt. Overig is alles wat niet apart gemeten wordt${overigeApparaten.length ? `, waaronder ${overigeApparaten.map((a) => esc(a.naam.replace(/\s*\(.*\)$/, "").toLowerCase())).join(" en ")}` : ""}.</p>
     </section>`;
   }
 
