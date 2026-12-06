@@ -15,6 +15,7 @@ const TABS = [
   ["overzicht", "Overzicht"],
   ["stroom", "Stroom"],
   ["gas", "Gas"],
+  ["kosten", "Kosten"],
 ];
 const PERIODES = [
   ["dag", "Vandaag"],
@@ -433,7 +434,7 @@ class EnergiePanel extends HTMLElement {
       }),
     );
     const vak = VAK[periode];
-    const stafIds = [...b.afname, ...b.terug, ...b.zon, ...b.gas];
+    const stafIds = [...b.afname, ...b.terug, ...b.zon, ...b.gas, ...b.kostAfname, ...b.vergoeding, ...b.kostGas];
     const ruw = stafIds.length
       ? await this._ws({
           type: "recorder/statistics_during_period",
@@ -674,7 +675,7 @@ class EnergiePanel extends HTMLElement {
         : '<div class="kaart">Laden…</div>');
       return;
     }
-    const inhoud = { overzicht: () => this._overzicht(), stroom: () => this._stroom(), gas: () => this._gasTab() }[this._tab]();
+    const inhoud = { overzicht: () => this._overzicht(), stroom: () => this._stroom(), gas: () => this._gasTab(), kosten: () => this._kostenTab() }[this._tab]();
     const fout = this._statsFout
       ? `<div class="kaart waarschuwing">Gegevens laden mislukt: ${esc(this._statsFout)} <button class="link" data-actie="vernieuw">Opnieuw</button></div>`
       : "";
@@ -759,7 +760,7 @@ class EnergiePanel extends HTMLElement {
       ${this._live_kaart(true)}
       ${this._segment()}
       <section class="kaart">
-        <div class="rij"><h2>Kosten ${this._periodeNaam()}</h2></div>
+        <div class="rij"><h2>Kosten ${this._periodeNaam()}</h2><button class="link-knop" data-actie="tab" data-waarde="kosten">Details ›</button></div>
         ${kosten}
       </section>
       <section class="raster twee">
@@ -1189,6 +1190,106 @@ class EnergiePanel extends HTMLElement {
     return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasverbruik in m³">${delen.join("")}</svg>`;
   }
 
+  // -- Kosten ---------------------------------------------------------------
+
+  _kostenTab() {
+    const b = this._bronnen;
+    const segment = this._segment();
+    if (!b.kostAfname.length && !b.vergoeding.length && !b.kostGas.length) {
+      return `${segment}<section class="kaart">Home Assistant houdt voor deze meters geen kosten bij. Stel in de energie-instellingen een prijs in bij stroom en gas. ${this._hass?.user?.is_admin ? '<div class="knoppen"><button class="knop" data-actie="instellingen">Energie-instellingen</button></div>' : ""}</section>`;
+    }
+    const c = this._cijfers();
+    if (!c) return `${segment}<section class="kaart"><p class="sub">Laden…</p></section>`;
+    const dagen = this._dagen();
+    const perDag = this._periode !== "dag" && c.kosten !== null;
+    const prijsPer = (kosten, hoeveelheid, eenheid) =>
+      kosten === null || !hoeveelheid ? "" : `gemiddeld € ${fmt(kosten / hoeveelheid, 3)}/${eenheid}`;
+    const deel = (w) => procent(Math.max(0, w ?? 0), Math.max(0, c.kostAfname ?? 0) + Math.max(0, c.kostGas ?? 0));
+    const vak = VAK[this._periode];
+    const afname = this._staven(b.kostAfname);
+    const vergoeding = this._staven(b.vergoeding);
+    const gas = this._staven(b.kostGas);
+    const lengte = Math.max(afname.length, vergoeding.length, gas.length);
+    const vakken = [];
+    for (let i = 0; i < lengte; i++) {
+      const s = afname[i] || vergoeding[i] || gas[i];
+      const a = afname[i]?.v ?? null, v = vergoeding[i]?.v ?? null, g = gas[i]?.v ?? null;
+      vakken.push({ ...s, afname: a || 0, vergoeding: v || 0, gas: g || 0, totaal: a === null && v === null && g === null ? null : (a || 0) - (v || 0) + (g || 0) });
+    }
+    const gevuld = vakken.filter((s) => s.totaal !== null && !s.toekomst);
+    const afgerond = gevuld.filter((s) => !s.lopend);
+    const vakNaam = (s) => vak === "hour"
+      ? `${this._tijd(s.t)}–${this._tijd(volgendVak(vak, s.t))}`
+      : vak === "day" ? this._tijd(s.t, { weekday: "short", day: "numeric", month: "short" }) : this._tijd(s.t, { month: "long" });
+    const uiterst = (lijst, kies) => lijst.reduce((x, s) => (x === null || kies(s.totaal, x.totaal) ? s : x), null);
+    const duurst = uiterst(afgerond, (a, b2) => a > b2);
+    const goedkoopst = uiterst(afgerond, (a, b2) => a < b2);
+    const vakWoord = { hour: "uur", day: "dag", month: "maand" }[vak];
+    return `
+      ${segment}
+      <section class="kaart">
+        <div class="label">Kosten ${this._periodeNaam()}</div>
+        <div class="groot">${c.kosten === null ? "–" : euro(c.kosten)}</div>
+        ${perDag ? `<div class="sub">gemiddeld ${euro(c.kosten / dagen)} per dag over ${dagen} ${dagen === 1 ? "dag" : "dagen"}</div>` : ""}
+        ${c.kostAfname || c.kostGas ? `<div class="splits"><span style="width:${deel(c.kostAfname)}%;background:var(--en-net)"></span><span style="width:${deel(c.kostGas)}%;background:var(--en-gas)"></span></div>
+        <div class="legenda"><span><i style="background:var(--en-net)"></i>stroom ${fmt(deel(c.kostAfname))}%</span><span><i style="background:var(--en-gas)"></i>gas ${fmt(deel(c.kostGas))}%</span></div>` : ""}
+      </section>
+      <section class="raster">
+        ${b.kostAfname.length ? this._tegel("Stroom afname", euro(c.kostAfname), `${kwh(c.afname)}<br>${prijsPer(c.kostAfname, c.afname, "kWh")}`, "var(--en-net)") : ""}
+        ${b.vergoeding.length ? this._tegel("Teruglevering", c.vergoeding === null ? "–" : euro(-c.vergoeding), `${kwh(c.terug)}<br>${prijsPer(c.vergoeding, c.terug, "kWh")}`, "var(--en-terug)") : ""}
+        ${b.kostAfname.length && b.vergoeding.length ? this._tegel("Stroom netto", euro(c.kostStroom), perDag ? `${euro(c.kostStroom / dagen)} per dag` : "") : ""}
+        ${b.kostGas.length ? this._tegel("Gas", euro(c.kostGas), `${m3(c.gas)}<br>${prijsPer(c.kostGas, c.gas, "m³")}`, "var(--en-gas)") : ""}
+      </section>
+      <section class="kaart">
+        <h2>${{ dag: "Per uur", week: "Per dag", maand: "Per dag", jaar: "Per maand" }[this._periode]}</h2>
+        <div class="grafiek">${this._kostenGrafiek(this._grafiekBreedte, vakken)}</div>
+        <div class="legenda">
+          ${b.kostAfname.length ? '<span><i style="background:var(--en-net)"></i>stroom</span>' : ""}
+          ${b.kostGas.length ? '<span><i style="background:var(--en-gas)"></i>gas</span>' : ""}
+          ${b.vergoeding.length ? '<span><i style="background:var(--en-terug)"></i>teruglevering</span>' : ""}
+        </div>
+        ${afgerond.length > 1 && duurst.totaal !== goedkoopst.totaal ? `<div class="kosten-rijen">
+          <div class="rij"><span>Duurste ${vakWoord}</span><span>${esc(vakNaam(duurst))} · ${euro(duurst.totaal)}</span></div>
+          <div class="rij"><span>Goedkoopste ${vakWoord}</span><span>${esc(vakNaam(goedkoopst))} · ${euro(goedkoopst.totaal)}</span></div>
+        </div>` : ""}
+      </section>
+      ${this._optiesKaart()}`;
+  }
+
+  // Stroom en gas gestapeld omhoog, de terugleververgoeding omlaag, in euro.
+  _kostenGrafiek(breedte, vakken) {
+    if (!vakken.length) return '<p class="sub">Laden…</p>';
+    const W = Math.max(280, Math.round(breedte));
+    const H = W < 500 ? 200 : 230;
+    const m = { l: 36, r: 8, t: 20, b: 22 };
+    const n = vakken.length;
+    const kolom = (W - m.l - m.r) / n;
+    const balk = Math.max(2, kolom * 0.7);
+    const hi = Math.max(0.2, ...vakken.map((s) => s.afname + s.gas));
+    const lo = -Math.max(0, ...vakken.map((s) => s.vergoeding));
+    const stap = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((s) => (hi - lo) / s <= 5) || 2000;
+    const boven = Math.ceil(hi / stap) * stap;
+    const onder = Math.floor(lo / stap) * stap;
+    const y = (k) => m.t + (1 - (k - onder) / (boven - onder)) * (H - m.t - m.b);
+    const delen = [];
+    for (let k = onder; k <= boven + 1e-9; k += stap) {
+      delen.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${y(k)}" y2="${y(k)}" class="${Math.abs(k) < 1e-9 ? "nul-lijn" : "raster-lijn"}"/>`);
+      delen.push(`<text x="${m.l - 5}" y="${y(k) + 4}" class="as as-l">${fmt(k, stap < 1 ? 1 : 0)}</text>`);
+    }
+    const rect = (x, y1, y2, kleur, lopend) =>
+      y2 - y1 > 0.2 ? `<rect x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${balk.toFixed(1)}" height="${(y2 - y1).toFixed(1)}" style="fill:${kleur}" class="${lopend ? "lopend" : ""}"/>` : "";
+    vakken.forEach((s, i) => {
+      const x = m.l + i * kolom + (kolom - balk) / 2;
+      delen.push(rect(x, y(s.afname), y(0), "var(--en-net)", s.lopend));
+      delen.push(rect(x, y(s.afname + s.gas), y(s.afname), "var(--en-gas)", s.lopend));
+      delen.push(rect(x, y(0), y(-s.vergoeding), "var(--en-terug)", s.lopend));
+      const label = this._vakLabel(s, i, n, W);
+      if (label) delen.push(`<text x="${x + balk / 2}" y="${H - 6}" class="as as-m">${label}</text>`);
+    });
+    delen.push(`<text x="${m.l - 5}" y="10" class="as as-l">€</text>`);
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kosten in euro">${delen.join("")}</svg>`;
+  }
+
   _optiesKaart() {
     if (!this._hass?.user?.is_admin) return "";
     return `<section class="kaart">
@@ -1236,7 +1337,7 @@ const CSS = `
   .titel { font-size: 20px; font-weight: 400; margin-left: 4px; }
   .tabs {
     flex: none;
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
     padding: 8px max(8px, calc((100% - 944px) / 2));
     background: var(--primary-background-color);
     border-bottom: 1px solid var(--en-rand);

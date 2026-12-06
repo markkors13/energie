@@ -37,6 +37,10 @@ zonnevermogen, thuisverbruik en per fase het vermogen en de stroom.
   vergelijking met dezelfde periode vorig jaar en het verbruik per uur, dag of
   maand.
 
+- **Kosten**: de kosten van vandaag, deze week, maand of dit jaar: stroom
+  (afname en teruglevering) en gas met de gemiddelde prijs die je betaalde,
+  een grafiek per uur, dag of maand en de duurste en goedkoopste periode.
+
 ## Installeren
 
 Kopieer `custom_components/energie` naar `config/custom_components`, herstart
