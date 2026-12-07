@@ -923,10 +923,11 @@ class EnergiePanel extends HTMLElement {
     // Alleen apparaten die niet binnen een ander apparaat vallen tellen mee voor "overig".
     const gemeten = som(rijen.filter((a) => !a.binnen).map((a) => a.kwh));
     const overig = Math.max(0, c.verbruik - gemeten);
-    const max = Math.max(0.001, ...rijen.map((a) => a.kwh), overig);
+    // Balken lopen tot het aandeel in het totale verbruik, zodat de breedte klopt met het percentage.
+    const max = c.verbruik || Math.max(0.001, ...rijen.map((a) => a.kwh), overig);
     const rij = (naam, waarde, klasse = "") => `<div class="apparaat">
       <div class="rij"><span class="apparaat-naam">${esc(naam)}</span><span class="sub">${kwh(waarde)}${c.verbruik ? ` · ${fmt(procent(waarde, c.verbruik))}%` : ""}</span></div>
-      <div class="balk-bak"><span class="${klasse}" style="width:${(waarde / max) * 100}%"></span></div>
+      <div class="balk-bak"><span class="${klasse}" style="width:${Math.min(100, (waarde / max) * 100)}%"></span></div>
     </div>`;
     return `<section class="kaart">
       <h2>Apparaten ${this._periodeNaam()}</h2>
