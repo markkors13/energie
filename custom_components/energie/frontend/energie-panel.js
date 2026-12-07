@@ -95,6 +95,12 @@ const vervang = (doel, html) => {
 
 const SCROLL_RUST_MS = 400;
 
+// Wat er al geladen is, voor de volgende keer dat het paneel opent: HA maakt
+// het paneel bij elk bezoek opnieuw aan. Zo staan de cijfers er meteen en
+// wordt alleen ververst wat verouderd is.
+const GEHEUGEN = {};
+const BEWAARD = ["_data", "_bronnen", "_stand", "_perioden", "_vorigJaar", "_prijzen", "_live"];
+
 const foutTekst = (err) =>
   err?.message || err?.error?.message || (typeof err === "object" ? JSON.stringify(err) : String(err));
 const verbindingWeg = (err) => err === 3 || err?.code === 3 || err?.error?.code === 3;
@@ -168,6 +174,11 @@ class EnergiePanel extends HTMLElement {
     this._prijzen = null;
     this._live = [];
     this._bezig = new Set();
+    for (const veld of BEWAARD) if (GEHEUGEN[veld] !== undefined) this[veld] = GEHEUGEN[veld];
+  }
+
+  _bewaar() {
+    for (const veld of BEWAARD) GEHEUGEN[veld] = this[veld];
   }
 
   // -- levenscyclus ---------------------------------------------------------
@@ -262,7 +273,12 @@ class EnergiePanel extends HTMLElement {
     this._render();
   }
 
-  async _laad() {
+  _laad() {
+    this._laadt ??= this._laadNu().finally(() => (this._laadt = null));
+    return this._laadt;
+  }
+
+  async _laadNu() {
     if (!this._hass) return;
     if (this._hass.connected === false) {
       this._herladen = true;
@@ -280,8 +296,9 @@ class EnergiePanel extends HTMLElement {
       }
       this._fout = foutTekst(err);
     }
-    this._achtergrondRender();
-    this._laadTab();
+    this._bewaar();
+    this._achtergrondRender(true);
+    await this._laadTab();
   }
 
   // Bronnen, apparaten en prijzen uit de energie-instellingen van HA.
@@ -346,8 +363,11 @@ class EnergiePanel extends HTMLElement {
     if (!p || p.grens !== grens || p.begin !== periodeBegin(this._periode)) taken.push(this._laadPeriode(this._periode, grens));
     if (this._tab === "gas" && this._vorigJaar[this._periode]?.dag !== middernacht()) taken.push(this._laadVorigJaar(this._periode));
     if (this._tab === "stroom" && !this._prijsPlanning() && (!this._prijzen || Date.now() - this._prijzen.geladen > PRIJS_MS)) taken.push(this._laadPrijzen());
-    if (!taken.length) return;
-    Promise.all(taken).then(() => this._achtergrondRender());
+    if (!taken.length) return Promise.resolve();
+    return Promise.all(taken).then(() => {
+      this._bewaar();
+      this._achtergrondRender(true);
+    });
   }
 
   _grens() {
@@ -504,12 +524,21 @@ class EnergiePanel extends HTMLElement {
     while (this._live.length > 2 && this._live[0].t < grens) this._live.shift();
   }
 
-  _achtergrondRender() {
-    // Niet vaker dan nodig: de P1-meter meldt soms elke seconde.
-    const rust = Math.max(SCROLL_RUST_MS - (Date.now() - (this._gescrold || 0)), RENDER_MIN_MS - (Date.now() - (this._gerenderd || 0)));
+  _achtergrondRender(nieuweGegevens = false) {
+    // Niet vaker dan nodig: de P1-meter meldt soms elke seconde. Pas geladen
+    // gegevens wachten alleen op het scrollen, niet op de rem.
+    this._nieuw ||= nieuweGegevens;
+    const scroll = SCROLL_RUST_MS - (Date.now() - (this._gescrold || 0));
+    const rust = this._nieuw ? scroll : Math.max(scroll, RENDER_MIN_MS - (Date.now() - (this._gerenderd || 0)));
     if (rust <= 0) {
+      clearTimeout(this._scrollWacht);
+      this._scrollWacht = null;
       this._render();
       return;
+    }
+    if (nieuweGegevens) {
+      clearTimeout(this._scrollWacht);
+      this._scrollWacht = null;
     }
     if (!this._scrollWacht) {
       this._scrollWacht = setTimeout(() => {
@@ -670,6 +699,7 @@ class EnergiePanel extends HTMLElement {
   _render() {
     if (!this._main || !this._hass) return;
     this._gerenderd = Date.now();
+    this._nieuw = false;
     vervang(this._tabs, TABS.map(
       ([id, naam]) =>
         `<button role="tab" aria-selected="${id === this._tab}" class="${id === this._tab ? "actief" : ""}" data-actie="tab" data-waarde="${id}">${naam}</button>`,
