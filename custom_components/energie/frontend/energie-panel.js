@@ -250,6 +250,12 @@ class EnergiePanel extends HTMLElement {
       root.querySelector(".menu").appendChild(this._menu);
     }
     root.addEventListener("click", (ev) => this._klik(ev));
+    root.addEventListener("pointermove", (ev) => this._tip(ev));
+    root.addEventListener("pointerdown", (ev) => this._tip(ev));
+    root.addEventListener("pointerout", (ev) => {
+      const vak = ev.target.closest?.(".tipvak");
+      if (vak && ev.relatedTarget?.closest?.(".tipvak") !== vak) this._tip(null);
+    });
     this._scroll.addEventListener("scroll", () => (this._gescrold = Date.now()), { passive: true });
     this._resize?.observe(this._main);
     this._sleutel = this._stateSleutel();
@@ -1220,7 +1226,70 @@ class EnergiePanel extends HTMLElement {
         : `${String(uur % 24).padStart(2, "0")}:00`;
       delen.push(`<text x="${xt(t)}" y="${H - 6}" class="as ${uur === 0 ? "as-b" : uur === uren ? "as-e" : "as-m"}">${tekst}</text>`);
     }
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stroomprijs ${esc(titel || "vandaag")}">${delen.join("")}</svg>`;
+    const svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stroomprijs ${esc(titel || "vandaag")}">${delen.join("")}</svg>`;
+    // Tooltip: het blok onder de muis met tijdvak en prijs.
+    return this._tipVak(`prijs-${t0}`, W, svg, (x) => {
+      if (x < m.l || x > W - m.r) return null;
+      const t = t0 + ((x - m.l) / (W - m.l - m.r)) * span;
+      const p = blokken.find((b) => b.van <= t && t < b.tot && b.tot > t0 && b.van < t1);
+      if (!p) return null;
+      const dag = this._tijd(p.van, { weekday: "short", day: "numeric", month: "short" });
+      const verschil = gem ? ((p.v - gem) / Math.abs(gem)) * 100 : 0;
+      const tov = Math.abs(verschil) < 0.5 ? "gelijk aan gemiddeld" : `${fmt(Math.abs(verschil))}% ${verschil < 0 ? "onder" : "boven"} gemiddeld`;
+      const nuHier = p.van <= nu && nu < p.tot;
+      const kleur = nuHier ? "var(--en-prijs-nu)" : "var(--en-prijs)";
+      return {
+        html: `<div class="kopregel">${esc(dag)}, ${esc(this._tijd(p.van))} – ${esc(this._tijd(p.tot))}${nuHier ? " (nu)" : ""}</div>
+          <div class="waarde"><i style="background:${kleur}"></i>prijs<b>€ ${fmt(p.v, 3)} per kWh</b></div>
+          <div class="bron">${tov}</div>`,
+        vlak: { x1: xt(p.van), x2: xt(p.tot), boven: m.t, onder: H - m.b },
+        boven: m.t,
+      };
+    });
+  }
+
+  // Grafiek met tooltip: `vind(x)` geeft voor een x in svg-eenheden
+  // { html, boven, vlak? } terug, of null voor geen tooltip.
+  _tipVak(sleutel, W, svg, vind) {
+    (this._tips ??= new Map()).set(sleutel, vind);
+    return `<div class="tipvak" data-tip="${sleutel}" data-w="${W}">${svg}</div>`;
+  }
+
+  _tip(ev) {
+    const vak = ev?.target?.closest?.(".tipvak");
+    for (const oud of this.shadowRoot.querySelectorAll(".tip, .tip-vlak")) {
+      if (!vak || oud.parentNode !== vak) oud.remove();
+    }
+    if (!vak) return;
+    const vind = this._tips?.get(vak.dataset.tip);
+    const svg = vak.querySelector("svg");
+    if (!vind || !svg) return;
+    const rect = svg.getBoundingClientRect();
+    const schaal = rect.width / Number(vak.dataset.w);
+    const uit = vind((ev.clientX - rect.left) / schaal);
+    vak.querySelectorAll(".tip-vlak").forEach((e) => e.remove());
+    if (!uit) {
+      vak.querySelector(".tip")?.remove();
+      return;
+    }
+    if (uit.vlak) {
+      const vlak = document.createElement("div");
+      vlak.className = "tip-vlak";
+      vlak.style.cssText = `left:${uit.vlak.x1 * schaal}px;width:${(uit.vlak.x2 - uit.vlak.x1) * schaal}px;top:${uit.vlak.boven * schaal}px;height:${(uit.vlak.onder - uit.vlak.boven) * schaal}px`;
+      vak.prepend(vlak);
+    }
+    let tip = vak.querySelector(".tip");
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.className = "tip";
+      vak.appendChild(tip);
+    }
+    tip.innerHTML = uit.html;
+    // Naast de muis, binnen de breedte van de grafiek.
+    const px = ev.clientX - vak.getBoundingClientRect().left;
+    const breed = tip.offsetWidth;
+    tip.style.left = `${px + 14 + breed > vak.clientWidth ? Math.max(0, px - 14 - breed) : px + 14}px`;
+    tip.style.top = `${(uit.boven ?? 0) * schaal}px`;
   }
 
   // -- Gas ------------------------------------------------------------------
@@ -1526,6 +1595,21 @@ const CSS = `
   .segment button.actief { background: var(--en-groen); color: #fff; }
 
   .grafiek { width: 100%; overflow: hidden; }
+  .grafiek:has(.tipvak) { overflow: visible; }
+  .tipvak { position: relative; overflow-x: clip; overflow-y: visible; touch-action: pan-y; }
+  .tipvak svg { position: relative; }
+  .tip {
+    position: absolute; z-index: 2; pointer-events: none; white-space: nowrap;
+    background: var(--en-kaart); color: var(--primary-text-color);
+    border: 1px solid var(--en-rand); border-radius: 8px; padding: 6px 10px;
+    font-size: 12px; line-height: 1.5; box-shadow: 0 2px 8px rgba(0,0,0,.25);
+  }
+  .tip .kopregel { font-weight: 500; font-size: 13px; }
+  .tip i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  .tip .bron { color: var(--secondary-text-color); }
+  .tip .waarde { display: flex; align-items: center; }
+  .tip .waarde b { margin-left: auto; padding-left: 14px; font-weight: 500; }
+  .tip-vlak { position: absolute; pointer-events: none; border-radius: 3px; background: color-mix(in srgb, var(--secondary-text-color) 18%, transparent); }
   .grafiek svg { display: block; }
   .raster-lijn { stroke: var(--en-rand); stroke-width: 1; }
   .nul-lijn { stroke: var(--secondary-text-color); stroke-width: 1; opacity: .6; }
