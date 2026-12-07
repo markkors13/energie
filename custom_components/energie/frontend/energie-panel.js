@@ -289,7 +289,6 @@ class EnergiePanel extends HTMLElement {
       geladen: Date.now(),
       afname: [], terug: [], zon: [], gas: [],
       kostAfname: [], vergoeding: [], kostGas: [],
-      tarieven: [],
       stroomprijs: null, vasteStroomprijs: null, gasprijs: null, vasteGasprijs: null,
       apparaten: [],
     };
@@ -310,7 +309,6 @@ class EnergiePanel extends HTMLElement {
           const vergoeding = n.stat_compensation || kosten[n.stat_energy_to];
           if (vergoeding) b.vergoeding.push(vergoeding);
         }
-        b.tarieven.push({ afname: van.map((v) => v.stat_energy_from), terug: naar.map((n) => n.stat_energy_to) });
       } else if (bron.type === "solar") {
         b.zon.push(bron.stat_energy_from);
       } else if (bron.type === "gas") {
@@ -341,7 +339,7 @@ class EnergiePanel extends HTMLElement {
     const p = this._perioden[this._periode];
     if (!p || p.grens !== grens || p.begin !== periodeBegin(this._periode)) taken.push(this._laadPeriode(this._periode, grens));
     if (this._tab === "gas" && this._vorigJaar[this._periode]?.dag !== middernacht()) taken.push(this._laadVorigJaar(this._periode));
-    if (this._tab === "stroom" && (!this._prijzen || Date.now() - this._prijzen.geladen > PRIJS_MS)) taken.push(this._laadPrijzen());
+    if (this._tab === "stroom" && !this._prijsPlanning() && (!this._prijzen || Date.now() - this._prijzen.geladen > PRIJS_MS)) taken.push(this._laadPrijzen());
     if (!taken.length) return;
     Promise.all(taken).then(() => this._achtergrondRender());
   }
@@ -961,17 +959,6 @@ class EnergiePanel extends HTMLElement {
     const prijsNu = this._prijs(b.stroomprijs, b.vasteStroomprijs);
     const gemPrijs = c && c.afname && c.kostAfname !== null ? c.kostAfname / c.afname : null;
 
-    const tarieven = b.tarieven.length > 1 && c
-      ? `<section class="kaart">
-          <h2>Per tarief ${this._periodeNaam()}</h2>
-          <div class="tabel">
-            <div class="kopregel"><span></span><span>afname</span><span>terug</span></div>
-            ${b.tarieven.map((t, i) => `<div><span>${b.tarieven.length === 2 ? (i === 0 ? "Dal (T1)" : "Normaal (T2)") : `Tarief ${i + 1}`}</span><span>${kwh(this._som(t.afname))}</span><span>${kwh(this._som(t.terug))}</span></div>`).join("")}
-          </div>
-          <p class="sub">Tarief 1 is bij de meeste meters het daltarief (nacht en weekend).</p>
-        </section>`
-      : "";
-
     return `
       ${this._live_kaart(false)}
       <section class="kaart">
@@ -999,9 +986,8 @@ class EnergiePanel extends HTMLElement {
           ${b.zon.length ? '<span><i class="lijn" style="border-color:var(--en-zon)"></i>zon</span>' : ""}
         </div>
       </section>
-      ${tarieven}
       ${b.stroomprijs || prijsNu !== null ? `<section class="kaart">
-        <div class="rij"><h2>Stroomprijs vandaag</h2><span class="label">nu € ${fmt(prijsNu, 3)}/kWh</span></div>
+        <div class="rij"><h2>Stroomprijs ${this._prijsPlanning()?.some((p) => p.tot > middernacht(middernacht() + 36 * UUR)) ? "vandaag en morgen" : "vandaag"}</h2><span class="label">nu € ${fmt(prijsNu, 3)}/kWh</span></div>
         ${b.stroomprijs ? `<div class="grafiek">${this._prijsGrafiek(this._grafiekBreedte)}</div>` : '<p class="sub">Vaste prijs uit de energie-instellingen.</p>'}
       </section>` : ""}
       ${this._optiesKaart()}`;
@@ -1112,19 +1098,44 @@ class EnergiePanel extends HTMLElement {
     return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Afname en teruglevering in kWh">${delen.join("")}</svg>`;
   }
 
-  // Trapgrafiek van de stroomprijs vandaag, met gemiddelde.
+  // Bekende uurprijzen vanaf vannacht 00:00 uit het attribuut `prices` van de prijssensor
+  // (Frank Energie: vandaag, en na de dagelijkse verversing rond 15:00 ook morgen).
+  // Null als de sensor zo'n lijst niet heeft; dan valt de grafiek terug op de geschiedenis.
+  _prijsPlanning() {
+    const lijst = this._st(this._bronnen?.stroomprijs)?.attributes?.prices;
+    if (!Array.isArray(lijst)) return null;
+    const t0 = middernacht();
+    const blokken = lijst
+      .map((p) => ({ van: Date.parse(p.from), tot: Date.parse(p.till), v: getal(p.price) }))
+      .filter((p) => Number.isFinite(p.van) && Number.isFinite(p.tot) && p.tot > t0 && p.v !== null)
+      .sort((x, y) => x.van - y.van);
+    return blokken.length ? blokken : null;
+  }
+
+  // Trapgrafiek van de stroomprijs vanaf vannacht tot de laatst bekende prijs, met gemiddelde.
   _prijsGrafiek(breedte) {
-    const reeks = this._prijzen?.reeks || [];
-    if (!this._prijzen) return '<p class="sub">Laden…</p>';
-    if (!reeks.length) return '<p class="sub">Geen prijzen voor vandaag.</p>';
+    const planning = this._prijsPlanning();
+    const nu = Date.now();
+    let punten;
+    if (planning) {
+      punten = planning.map((p) => ({ t: p.van, v: p.v }));
+      const laatste = planning[planning.length - 1];
+      punten.push({ t: laatste.tot, v: laatste.v });
+    } else {
+      const reeks = this._prijzen?.reeks || [];
+      if (!this._prijzen) return '<p class="sub">Laden…</p>';
+      if (!reeks.length) return '<p class="sub">Geen prijzen voor vandaag.</p>';
+      punten = [...reeks, { t: nu, v: reeks[reeks.length - 1].v }];
+    }
     const W = Math.max(280, Math.round(breedte));
     const H = 150;
     const m = { l: 40, r: 8, t: 10, b: 22 };
     const t0 = middernacht();
-    const t1 = t0 + DAG;
-    const nu = Date.now();
-    const xt = (t) => m.l + ((Math.max(t0, Math.min(t1, t)) - t0) / DAG) * (W - m.l - m.r);
-    const waarden = reeks.map((p) => p.v);
+    const morgen = middernacht(t0 + 36 * UUR);
+    const t1 = Math.max(morgen, punten[punten.length - 1].t);
+    const span = t1 - t0;
+    const xt = (t) => m.l + ((Math.max(t0, Math.min(t1, t)) - t0) / span) * (W - m.l - m.r);
+    const waarden = punten.map((p) => p.v);
     const hi = Math.max(...waarden, 0);
     const lo = Math.min(...waarden, 0);
     const stap = [0.05, 0.1, 0.2, 0.5].find((s) => (hi - lo) / s <= 4) || 1;
@@ -1136,22 +1147,31 @@ class EnergiePanel extends HTMLElement {
       delen.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" class="${Math.abs(v) < 1e-9 ? "nul-lijn" : "raster-lijn"}"/>`);
       delen.push(`<text x="${m.l - 5}" y="${y(v) + 4}" class="as as-l">${fmt(v, 2)}</text>`);
     }
-    const punten = [...reeks, { t: nu, v: reeks[reeks.length - 1].v }];
+    // Overgang naar morgen als lichte verticale lijn.
+    if (t1 > morgen) delen.push(`<line x1="${xt(morgen)}" x2="${xt(morgen)}" y1="${m.t}" y2="${H - m.b}" class="raster-lijn"/>`);
     let pad = `M${xt(punten[0].t).toFixed(1)},${y(punten[0].v).toFixed(1)}`;
     for (let i = 1; i < punten.length; i++) pad += `H${xt(punten[i].t).toFixed(1)}V${y(punten[i].v).toFixed(1)}`;
     delen.push(`<path d="${pad}" class="lijn" style="stroke:var(--en-prijs)"/>`);
-    // Tijdgewogen gemiddelde tot nu.
+    // Tijdgewogen gemiddelde over alle bekende prijzen.
     let gewogen = 0;
     for (let i = 0; i < punten.length - 1; i++) gewogen += punten[i].v * (punten[i + 1].t - punten[i].t);
-    const gem = gewogen / Math.max(1, nu - punten[0].t);
-    delen.push(`<line x1="${m.l}" x2="${xt(nu)}" y1="${y(gem)}" y2="${y(gem)}" class="lijn streep" style="stroke:var(--secondary-text-color)"/>`);
+    const eind = punten[punten.length - 1].t;
+    const gem = gewogen / Math.max(1, eind - punten[0].t);
+    delen.push(`<line x1="${xt(punten[0].t)}" x2="${xt(eind)}" y1="${y(gem)}" y2="${y(gem)}" class="lijn streep" style="stroke:var(--secondary-text-color)"/>`);
     delen.push(`<line x1="${xt(nu)}" x2="${xt(nu)}" y1="${m.t}" y2="${H - m.b}" class="nu-lijn"/>`);
-    for (let uur = 0; uur <= 24; uur += W < 500 ? 6 : 3) {
-      const x = xt(t0 + uur * UUR);
-      delen.push(`<text x="${x}" y="${H - 6}" class="as ${uur === 0 ? "as-b" : uur === 24 ? "as-e" : "as-m"}">${String(uur % 24).padStart(2, "0")}:00</text>`);
+    const uren = Math.round(span / UUR);
+    const elk = uren > 24 ? (W < 500 ? 12 : 6) : (W < 500 ? 6 : 3);
+    for (let uur = 0; uur <= uren; uur += elk) {
+      const t = t0 + uur * UUR;
+      const x = xt(t);
+      const tekst = uur > 0 && uur % 24 === 0 && uur < uren
+        ? new Date(t).toLocaleDateString("nl-NL", { weekday: "short" })
+        : `${String(uur % 24).padStart(2, "0")}:00`;
+      delen.push(`<text x="${x}" y="${H - 6}" class="as ${uur === 0 ? "as-b" : uur === uren ? "as-e" : "as-m"}">${tekst}</text>`);
     }
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stroomprijs vandaag">${delen.join("")}</svg>
-      <div class="legenda"><span><i class="lijn" style="border-color:var(--en-prijs)"></i>prijs per kWh</span><span><i class="lijn streep" style="border-color:var(--secondary-text-color)"></i>gemiddeld € ${fmt(gem, 3)}</span><span>laagst € ${fmt(Math.min(...waarden), 3)} · hoogst € ${fmt(Math.max(...waarden), 3)}</span></div>`;
+    const hint = planning && t1 <= morgen ? '<span>prijzen voor morgen volgen rond 15:00</span>' : "";
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stroomprijs ${t1 > morgen ? "vandaag en morgen" : "vandaag"}">${delen.join("")}</svg>
+      <div class="legenda"><span><i class="lijn" style="border-color:var(--en-prijs)"></i>prijs per kWh</span><span><i class="lijn streep" style="border-color:var(--secondary-text-color)"></i>gemiddeld € ${fmt(gem, 3)}</span><span>laagst € ${fmt(Math.min(...waarden), 3)} · hoogst € ${fmt(Math.max(...waarden), 3)}</span>${hint}</div>`;
   }
 
   // -- Gas ------------------------------------------------------------------
