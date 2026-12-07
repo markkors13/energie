@@ -523,7 +523,8 @@ class EnergiePanel extends HTMLElement {
       ];
       this._idsVoor = this._data;
     }
-    return this._ids.map((id) => states[id]?.last_updated || "").join("|");
+    // Ook de sensor met de prijslijst: na de verversing rond 15:00 opnieuw tekenen.
+    return [...this._ids, this._prijsLijstId].map((id) => (id && states[id]?.last_updated) || "").join("|");
   }
 
   // -- hulpjes --------------------------------------------------------------
@@ -1100,9 +1101,29 @@ class EnergiePanel extends HTMLElement {
 
   // Bekende uurprijzen vanaf vannacht 00:00 uit het attribuut `prices` van de prijssensor
   // (Frank Energie: vandaag, en na de dagelijkse verversing rond 15:00 ook morgen).
-  // Null als de sensor zo'n lijst niet heeft; dan valt de grafiek terug op de geschiedenis.
+  // Heeft de prijssensor uit de energie-instellingen zo'n lijst niet (bijv. een eigen
+  // template-sensor), dan de sensor van de prijsleverancier zoeken die hem wel heeft.
+  // Null als er geen lijst is; dan valt de grafiek terug op de geschiedenis.
+  _prijsLijst() {
+    const isLijst = (st) => {
+      const p = st?.attributes?.prices;
+      return Array.isArray(p) && p.length && p[0]?.from !== undefined && p[0]?.till !== undefined && p[0]?.price !== undefined;
+    };
+    const eigen = this._st(this._bronnen?.stroomprijs);
+    if (isLijst(eigen)) return eigen.attributes.prices;
+    if (!isLijst(this._st(this._prijsLijstId))) {
+      const kandidaten = Object.keys(this._hass?.states || {})
+        .filter((id) => id.startsWith("sensor.") && isLijst(this._hass.states[id]))
+        // Stroom, niet gas; bij voorkeur de all-in prijs.
+        .filter((id) => !id.includes("gas"))
+        .sort((a, b) => (b.includes("all_in") ? 1 : 0) - (a.includes("all_in") ? 1 : 0));
+      this._prijsLijstId = kandidaten[0] || null;
+    }
+    return this._st(this._prijsLijstId)?.attributes?.prices || null;
+  }
+
   _prijsPlanning() {
-    const lijst = this._st(this._bronnen?.stroomprijs)?.attributes?.prices;
+    const lijst = this._prijsLijst();
     if (!Array.isArray(lijst)) return null;
     const t0 = middernacht();
     const blokken = lijst
