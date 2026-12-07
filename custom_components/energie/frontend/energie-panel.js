@@ -1133,66 +1133,94 @@ class EnergiePanel extends HTMLElement {
     return blokken.length ? blokken : null;
   }
 
-  // Trapgrafiek van de stroomprijs vanaf vannacht tot de laatst bekende prijs, met gemiddelde.
+  // Staafdiagram van de stroomprijs vanaf vannacht tot de laatst bekende prijs: het lopende
+  // uur in een afwijkende kleur met de prijs erbij. Past alles niet ruim naast elkaar
+  // (mobiel), dan twee grafieken onder elkaar: vandaag en morgen, met dezelfde schaal.
   _prijsGrafiek(breedte) {
     const planning = this._prijsPlanning();
     const nu = Date.now();
-    let punten;
+    let blokken;
     if (planning) {
-      punten = planning.map((p) => ({ t: p.van, v: p.v }));
-      const laatste = planning[planning.length - 1];
-      punten.push({ t: laatste.tot, v: laatste.v });
+      blokken = planning;
     } else {
       const reeks = this._prijzen?.reeks || [];
       if (!this._prijzen) return '<p class="sub">Laden…</p>';
       if (!reeks.length) return '<p class="sub">Geen prijzen voor vandaag.</p>';
-      punten = [...reeks, { t: nu, v: reeks[reeks.length - 1].v }];
+      blokken = reeks.map((p, i) => ({ van: p.t, tot: reeks[i + 1]?.t ?? nu, v: p.v }));
     }
     const W = Math.max(280, Math.round(breedte));
-    const H = 150;
-    const m = { l: 40, r: 8, t: 10, b: 22 };
     const t0 = middernacht();
     const morgen = middernacht(t0 + 36 * UUR);
-    const t1 = Math.max(morgen, punten[punten.length - 1].t);
-    const span = t1 - t0;
-    const xt = (t) => m.l + ((Math.max(t0, Math.min(t1, t)) - t0) / span) * (W - m.l - m.r);
-    const waarden = punten.map((p) => p.v);
+    const overmorgen = middernacht(morgen + 36 * UUR);
+    const metMorgen = blokken.some((p) => p.tot > morgen);
+    const waarden = blokken.map((p) => p.v);
     const hi = Math.max(...waarden, 0);
     const lo = Math.min(...waarden, 0);
     const stap = [0.05, 0.1, 0.2, 0.5].find((s) => (hi - lo) / s <= 4) || 1;
-    const boven = Math.ceil(hi / stap) * stap || stap;
-    const onder = Math.floor(lo / stap) * stap;
+    const schaal = { boven: Math.ceil(hi / stap) * stap || stap, onder: Math.floor(lo / stap) * stap, stap };
+    // Tijdgewogen gemiddelde over alle bekende prijzen.
+    const duur = som(blokken.map((p) => p.tot - p.van));
+    const gem = som(blokken.map((p) => p.v * (p.tot - p.van))) / Math.max(1, duur);
+    // 48 staven naast elkaar alleen als elke staaf minstens 12 px breed wordt.
+    const samen = metMorgen && W >= 640;
+    const grafieken = !metMorgen
+      ? [this._prijsStaven(blokken, t0, morgen, W, schaal, gem, nu, "")]
+      : samen
+        ? [this._prijsStaven(blokken, t0, overmorgen, W, schaal, gem, nu, "")]
+        : [
+            this._prijsStaven(blokken, t0, morgen, W, schaal, gem, nu, "Vandaag"),
+            this._prijsStaven(blokken, morgen, overmorgen, W, schaal, gem, nu, new Date(morgen).toLocaleDateString("nl-NL", { weekday: "long" }).replace(/^./, (c) => c.toUpperCase())),
+          ];
+    const hint = planning && !metMorgen ? '<span>prijzen voor morgen volgen rond 15:00</span>' : "";
+    return `${grafieken.join("")}
+      <div class="legenda"><span><i style="background:var(--en-prijs-nu)"></i>nu</span><span><i style="background:var(--en-prijs)"></i>prijs per kWh</span><span><i class="lijn streep" style="border-color:var(--secondary-text-color)"></i>gemiddeld € ${fmt(gem, 3)}</span><span>laagst € ${fmt(Math.min(...waarden), 3)} · hoogst € ${fmt(Math.max(...waarden), 3)}</span>${hint}</div>`;
+  }
+
+  // Eén staafdiagram van t0 tot t1 met een vaste y-schaal.
+  _prijsStaven(blokken, t0, t1, W, schaal, gem, nu, titel) {
+    const H = 160;
+    const m = { l: 40, r: 8, t: titel ? 40 : 24, b: 22 };
+    const span = t1 - t0;
+    const xt = (t) => m.l + ((Math.max(t0, Math.min(t1, t)) - t0) / span) * (W - m.l - m.r);
+    const { boven, onder, stap } = schaal;
     const y = (v) => m.t + (1 - (v - onder) / (boven - onder)) * (H - m.t - m.b);
     const delen = [];
+    if (titel) delen.push(`<text x="${m.l}" y="22" class="as as-b grafiek-titel">${esc(titel)}</text>`);
     for (let v = onder; v <= boven + 1e-9; v += stap) {
       delen.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" class="${Math.abs(v) < 1e-9 ? "nul-lijn" : "raster-lijn"}"/>`);
       delen.push(`<text x="${m.l - 5}" y="${y(v) + 4}" class="as as-l">${fmt(v, 2)}</text>`);
     }
-    // Overgang naar morgen als lichte verticale lijn.
-    if (t1 > morgen) delen.push(`<line x1="${xt(morgen)}" x2="${xt(morgen)}" y1="${m.t}" y2="${H - m.b}" class="raster-lijn"/>`);
-    let pad = `M${xt(punten[0].t).toFixed(1)},${y(punten[0].v).toFixed(1)}`;
-    for (let i = 1; i < punten.length; i++) pad += `H${xt(punten[i].t).toFixed(1)}V${y(punten[i].v).toFixed(1)}`;
-    delen.push(`<path d="${pad}" class="lijn" style="stroke:var(--en-prijs)"/>`);
-    // Tijdgewogen gemiddelde over alle bekende prijzen.
-    let gewogen = 0;
-    for (let i = 0; i < punten.length - 1; i++) gewogen += punten[i].v * (punten[i + 1].t - punten[i].t);
-    const eind = punten[punten.length - 1].t;
-    const gem = gewogen / Math.max(1, eind - punten[0].t);
-    delen.push(`<line x1="${xt(punten[0].t)}" x2="${xt(eind)}" y1="${y(gem)}" y2="${y(gem)}" class="lijn streep" style="stroke:var(--secondary-text-color)"/>`);
-    delen.push(`<line x1="${xt(nu)}" x2="${xt(nu)}" y1="${m.t}" y2="${H - m.b}" class="nu-lijn"/>`);
+    let huidig = null;
+    for (const p of blokken) {
+      if (p.tot <= t0 || p.van >= t1) continue;
+      const x1 = xt(p.van);
+      const x2 = xt(p.tot);
+      const gat = Math.min(2, (x2 - x1) * 0.2);
+      const boven0 = p.v >= 0;
+      const ya = boven0 ? y(p.v) : y(0);
+      const hoog = Math.max(1, Math.abs(y(p.v) - y(0)));
+      const nuHier = p.van <= nu && nu < p.tot;
+      const klasse = nuHier ? "prijs-nu" : p.tot <= nu ? "prijs-staaf voorbij" : "prijs-staaf";
+      delen.push(`<rect x="${(x1 + gat / 2).toFixed(1)}" y="${ya.toFixed(1)}" width="${Math.max(1, x2 - x1 - gat).toFixed(1)}" height="${hoog.toFixed(1)}" rx="1.5" class="${klasse}"/>`);
+      if (nuHier) huidig = { x: (x1 + x2) / 2, top: boven0 ? y(p.v) : y(0), v: p.v };
+    }
+    const xa = xt(Math.max(t0, blokken[0].van));
+    const xb = xt(Math.min(t1, blokken[blokken.length - 1].tot));
+    if (xb > xa) delen.push(`<line x1="${xa}" x2="${xb}" y1="${y(gem)}" y2="${y(gem)}" class="lijn streep" style="stroke:var(--secondary-text-color)"/>`);
+    if (huidig) {
+      const tx = Math.max(m.l + 26, Math.min(W - m.r - 26, huidig.x));
+      delen.push(`<text x="${tx.toFixed(1)}" y="${(huidig.top - 6).toFixed(1)}" class="prijs-label">€ ${fmt(huidig.v, 3)}</text>`);
+    }
     const uren = Math.round(span / UUR);
-    const elk = uren > 24 ? (W < 500 ? 12 : 6) : (W < 500 ? 6 : 3);
+    const elk = uren > 24 ? (W < 900 ? 6 : 3) : W < 500 ? 6 : 3;
     for (let uur = 0; uur <= uren; uur += elk) {
       const t = t0 + uur * UUR;
-      const x = xt(t);
       const tekst = uur > 0 && uur % 24 === 0 && uur < uren
         ? new Date(t).toLocaleDateString("nl-NL", { weekday: "short" })
         : `${String(uur % 24).padStart(2, "0")}:00`;
-      delen.push(`<text x="${x}" y="${H - 6}" class="as ${uur === 0 ? "as-b" : uur === uren ? "as-e" : "as-m"}">${tekst}</text>`);
+      delen.push(`<text x="${xt(t)}" y="${H - 6}" class="as ${uur === 0 ? "as-b" : uur === uren ? "as-e" : "as-m"}">${tekst}</text>`);
     }
-    const hint = planning && t1 <= morgen ? '<span>prijzen voor morgen volgen rond 15:00</span>' : "";
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stroomprijs ${t1 > morgen ? "vandaag en morgen" : "vandaag"}">${delen.join("")}</svg>
-      <div class="legenda"><span><i class="lijn" style="border-color:var(--en-prijs)"></i>prijs per kWh</span><span><i class="lijn streep" style="border-color:var(--secondary-text-color)"></i>gemiddeld € ${fmt(gem, 3)}</span><span>laagst € ${fmt(Math.min(...waarden), 3)} · hoogst € ${fmt(Math.max(...waarden), 3)}</span>${hint}</div>`;
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stroomprijs ${esc(titel || "vandaag")}">${delen.join("")}</svg>`;
   }
 
   // -- Gas ------------------------------------------------------------------
@@ -1382,6 +1410,7 @@ const CSS = `
     --en-huis: #7e57c2;
     --en-gas: #e5732f;
     --en-prijs: #ab47bc;
+    --en-prijs-nu: var(--accent-color, #ff9800);
     --en-groen: var(--success-color, #2fb46e);
     --en-rand: var(--divider-color, rgba(127,127,127,.25));
     --en-kaart: var(--card-background-color, var(--ha-card-background, #fff));
@@ -1512,6 +1541,11 @@ const CSS = `
   .as-m { text-anchor: middle; }
   .as-b { text-anchor: start; }
   .as-e { text-anchor: end; }
+  .prijs-staaf { fill: var(--en-prijs); opacity: .75; }
+  .prijs-staaf.voorbij { opacity: .35; }
+  .prijs-nu { fill: var(--en-prijs-nu); }
+  .prijs-label { font-size: 12px; font-weight: 600; text-anchor: middle; fill: var(--primary-text-color); paint-order: stroke; stroke: var(--en-kaart); stroke-width: 3px; stroke-linejoin: round; }
+  .grafiek-titel { font-size: 12px; font-weight: 500; fill: var(--primary-text-color); }
   .lijn { fill: none; stroke-width: 2; stroke-linejoin: round; }
   .lijn.streep { stroke-width: 1.25; stroke-dasharray: 4 4; }
   .balk-net { fill: var(--en-net); }
