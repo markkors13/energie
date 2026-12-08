@@ -983,13 +983,14 @@ class EnergiePanel extends HTMLElement {
       a: this._rolGetal(`fase_stroom_${n}`),
     })).filter((f) => f.w !== null || f.a !== null);
     const faseRijen = fasen.map((f) => {
-      // Teruglevering geeft een negatieve stroom: balk op de absolute waarde, in de terugleverkleur.
+      // 0 A in het midden: afname naar rechts, teruglevering naar links, elk tot de hoofdzekering.
       const deel = f.a === null ? 0 : Math.min(100, (Math.abs(f.a) / zekering) * 100);
-      const terug = (f.w ?? f.a) < 0;
-      const klasse = deel >= 85 ? "hoog" : deel >= 60 ? "midden" : terug ? "terug" : "";
+      const richting = (f.w ?? f.a) < 0 ? "terug" : "afname";
+      // Vanaf 85% van de hoofdzekering rood, in beide richtingen.
+      const hoog = deel >= 85 ? " hoog" : "";
       return `<div class="fase">
         <div class="rij"><span class="rij-titel">${f.naam}</span><span class="sub">${f.a === null ? "" : `${fmt(f.a, 1)} A`}${f.w === null ? "" : ` · ${kw(f.w)}`}</span></div>
-        <div class="balk-bak"><span class="${klasse}" style="width:${deel}%"></span></div>
+        <div class="fasebalk"><span class="${richting}${hoog}" style="width:${deel / 2}%"></span></div>
       </div>`;
     }).join("");
     const afname = this._staven(b.afname);
@@ -1008,7 +1009,7 @@ class EnergiePanel extends HTMLElement {
           <span><i style="background:var(--en-terug)"></i>teruglevering</span>
         </div>
       </section>
-      ${fasen.length ? `<section class="kaart"><div class="rij"><h2>Belasting per fase</h2><span class="label">hoofdzekering ${fmt(zekering)} A</span></div>${faseRijen}</section>` : ""}
+      ${fasen.length ? `<section class="kaart"><div class="rij"><h2>Belasting per fase</h2><span class="label">hoofdzekering ${fmt(zekering)} A</span></div>${faseRijen}<div class="fase-schaal"><span>teruglevering ${fmt(zekering)} A</span><span>0</span><span>afname ${fmt(zekering)} A</span></div></section>` : ""}
       ${this._segment()}
       <section class="raster">
         ${this._tegel("Afname", kwh(c?.afname), c?.kostAfname === null || !c ? "" : euro(c.kostAfname), "var(--en-net)")}
@@ -1523,6 +1524,7 @@ const CSS = `
     --en-zon: #f2b705;
     --en-net: #4a90e2;
     --en-terug: #7cb342;
+    --en-afname: #f57c00;
     --en-huis: #7e57c2;
     --en-gas: #e5732f;
     --en-prijs-goedkoop: var(--success-color, #2fb46e);
@@ -1615,10 +1617,16 @@ const CSS = `
   .apparaat-naam { font-size: 14px; }
   .fase { margin-top: 10px; }
   .fase .sub { margin: 0; }
+  .fasebalk { position: relative; height: 8px; border-radius: 4px; background: var(--en-rand); margin-top: 6px; }
+  .fasebalk::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--primary-text-color); opacity: .6; }
+  .fasebalk span { position: absolute; top: 0; bottom: 0; transition: width .6s; }
+  .fasebalk span.afname { left: 50%; border-radius: 0 4px 4px 0; background: var(--en-afname); }
+  .fasebalk span.terug { right: 50%; border-radius: 4px 0 0 4px; background: var(--en-terug); }
+  .fasebalk span.hoog { background: var(--error-color, #db4437); }
+  .fase-schaal { display: grid; grid-template-columns: 1fr auto 1fr; margin-top: 8px; font-size: 11px; color: var(--secondary-text-color); }
+  .fase-schaal span:last-child { text-align: right; }
   .balk-bak { height: 8px; border-radius: 4px; background: var(--en-rand); overflow: hidden; margin-top: 6px; }
   .balk-bak span { display: block; height: 100%; border-radius: 4px; background: var(--en-net); transition: width .6s; }
-  .fase .balk-bak span { background: var(--en-groen); }
-  .fase .balk-bak span.terug { background: var(--en-terug); }
   .balk-bak span.midden { background: var(--en-gas) !important; }
   .balk-bak span.hoog { background: var(--error-color, #db4437) !important; }
   .balk-bak span.overig { background: var(--secondary-text-color); opacity: .5; }
