@@ -983,8 +983,10 @@ class EnergiePanel extends HTMLElement {
       a: this._rolGetal(`fase_stroom_${n}`),
     })).filter((f) => f.w !== null || f.a !== null);
     const faseRijen = fasen.map((f) => {
-      const deel = f.a === null ? 0 : Math.min(100, (f.a / zekering) * 100);
-      const klasse = deel >= 85 ? "hoog" : deel >= 60 ? "midden" : "";
+      // Teruglevering geeft een negatieve stroom: balk op de absolute waarde, in de terugleverkleur.
+      const deel = f.a === null ? 0 : Math.min(100, (Math.abs(f.a) / zekering) * 100);
+      const terug = (f.w ?? f.a) < 0;
+      const klasse = deel >= 85 ? "hoog" : deel >= 60 ? "midden" : terug ? "terug" : "";
       return `<div class="fase">
         <div class="rij"><span class="rij-titel">${f.naam}</span><span class="sub">${f.a === null ? "" : `${fmt(f.a, 1)} A`}${f.w === null ? "" : ` · ${kw(f.w)}`}</span></div>
         <div class="balk-bak"><span class="${klasse}" style="width:${deel}%"></span></div>
@@ -1616,6 +1618,7 @@ const CSS = `
   .balk-bak { height: 8px; border-radius: 4px; background: var(--en-rand); overflow: hidden; margin-top: 6px; }
   .balk-bak span { display: block; height: 100%; border-radius: 4px; background: var(--en-net); transition: width .6s; }
   .fase .balk-bak span { background: var(--en-groen); }
+  .fase .balk-bak span.terug { background: var(--en-terug); }
   .balk-bak span.midden { background: var(--en-gas) !important; }
   .balk-bak span.hoog { background: var(--error-color, #db4437) !important; }
   .balk-bak span.overig { background: var(--secondary-text-color); opacity: .5; }
