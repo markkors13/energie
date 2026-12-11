@@ -1709,4 +1709,6 @@ const CSS = `
   }
 `;
 
-customElements.define("energie-panel", EnergiePanel);
+if (!customElements.get("energie-panel")) {
+  customElements.define("energie-panel", EnergiePanel);
+}
