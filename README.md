@@ -46,3 +46,7 @@ zonnevermogen, thuisverbruik en per fase het vermogen en de stroom.
 Kopieer `custom_components/energie` naar `config/custom_components`, herstart
 Home Assistant en voeg de integratie toe via Settings → Devices & services →
 Add integration → Energie. De sensoren zijn vooraf ingevuld.
+
+## Licentie
+
+[PolyForm Noncommercial 1.0.0](LICENSE): vrij te gebruiken, aan te passen en te delen voor privé- en ander niet-commercieel gebruik. Commercieel gebruik is niet toegestaan.
