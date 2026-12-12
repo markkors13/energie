@@ -951,23 +951,26 @@ class EnergiePanel extends HTMLElement {
   _apparatenKaart(c) {
     const b = this._bronnen;
     if (!b.apparaten.length || !c) return "";
+    // Een apparaat zonder statistiek (net toegevoegd) staat erbij met 0 kWh,
+    // zolang de sensor bestaat; anders verschijnt het pas na de eerste statistiek.
     const rijen = b.apparaten
-      .map((a) => ({ ...a, kwh: this._totaal(a.id) }))
-      .filter((a) => a.kwh !== null)
-      .sort((x, y) => y.kwh - x.kwh);
+      .map((a) => ({ ...a, kwh: this._totaal(a.id) ?? (this._st(a.id) ? 0 : null) }))
+      .filter((a) => a.kwh !== null);
     // Alleen apparaten die niet binnen een ander apparaat vallen tellen mee voor "overig".
     const gemeten = som(rijen.filter((a) => !a.binnen).map((a) => a.kwh));
     const overig = Math.max(0, c.verbruik - gemeten);
+    if (c.verbruik) rijen.push({ naam: "Overig verbruik", kwh: overig, klasse: "overig" });
+    // Alles op verbruik, "Overig" incluis; bij gelijk verbruik blijft de volgorde van de instellingen.
+    rijen.sort((x, y) => y.kwh - x.kwh);
     // Balken lopen tot het aandeel in het totale verbruik, zodat de breedte klopt met het percentage.
-    const max = c.verbruik || Math.max(0.001, ...rijen.map((a) => a.kwh), overig);
+    const max = c.verbruik || Math.max(0.001, ...rijen.map((a) => a.kwh));
     const rij = (naam, waarde, klasse = "") => `<div class="apparaat">
       <div class="rij"><span class="apparaat-naam">${esc(naam)}</span><span class="sub">${kwh(waarde)}${c.verbruik ? ` · ${fmt(procent(waarde, c.verbruik))}%` : ""}</span></div>
       <div class="balk-bak"><span class="${klasse}" style="width:${Math.min(100, (waarde / max) * 100)}%"></span></div>
     </div>`;
     return `<section class="kaart">
       <h2>Apparaten ${this._periodeNaam()}</h2>
-      ${rijen.map((a) => rij(a.naam, a.kwh)).join("")}
-      ${c.verbruik ? rij("Overig verbruik", overig, "overig") : ""}
+      ${rijen.map((a) => rij(a.naam, a.kwh, a.klasse)).join("")}
     </section>`;
   }
 
