@@ -19,7 +19,8 @@
           "fase_vermogen_3": "Vermogen fase L3 (sensor, W)",
           "fase_stroom_1": "Stroom fase L1 (sensor, A)",
           "fase_stroom_2": "Stroom fase L2 (sensor, A)",
-          "fase_stroom_3": "Stroom fase L3 (sensor, A)"
+          "fase_stroom_3": "Stroom fase L3 (sensor, A)",
+          "laadenergie_zon": "Laadenergie uit zon (Laadplanner, kWh)"
         }
       }
     }
@@ -41,7 +42,8 @@
           "fase_vermogen_3": "Vermogen fase L3 (sensor, W)",
           "fase_stroom_1": "Stroom fase L1 (sensor, A)",
           "fase_stroom_2": "Stroom fase L2 (sensor, A)",
-          "fase_stroom_3": "Stroom fase L3 (sensor, A)"
+          "fase_stroom_3": "Stroom fase L3 (sensor, A)",
+          "laadenergie_zon": "Laadenergie uit zon (Laadplanner, kWh)"
         },
         "data_description": {
           "hoofdzekering_a": "Volle schaal van de fasebalken."

@@ -390,7 +390,8 @@ class EnergiePanel extends HTMLElement {
     const nu = Date.now();
     const van = Math.min(grens, nu - LIVE_VENSTER);
     const netId = this._extern("net_vermogen");
-    const ids = [...b.alle.filter((id) => !id.includes(":")), ...(netId ? [netId] : [])];
+    const autoZon = this._extern("laadenergie_zon");
+    const ids = [...new Set([...b.alle.filter((id) => !id.includes(":")), ...(netId ? [netId] : []), ...(autoZon ? [autoZon] : [])])];
     if (!ids.length) {
       this._stand = { grens, rijen: {} };
       return;
@@ -459,6 +460,7 @@ class EnergiePanel extends HTMLElement {
     );
     const vak = VAK[periode];
     const stafIds = [...b.afname, ...b.terug, ...b.zon, ...b.gas, ...b.kostAfname, ...b.vergoeding, ...b.kostGas];
+    const herkomstLaden = this._laadHerkomst(begin, grens);
     const ruw = stafIds.length
       ? await this._ws({
           type: "recorder/statistics_during_period",
@@ -474,7 +476,47 @@ class EnergiePanel extends HTMLElement {
     for (const id of stafIds) {
       vakken[id] = new Map((ruw?.[id] || []).map((r) => [vakBegin(vak, ms(r.start)), Math.max(0, getal(r.change) || 0)]));
     }
-    this._perioden[periode] = { grens, begin, totalen, vakken, vak };
+    this._perioden[periode] = { grens, begin, totalen, vakken, vak, herkomst: await herkomstLaden };
+  }
+
+  // De laadpaal: het apparaat dat als laden herkend wordt (zie _groep).
+  _autoId() {
+    return this._bronnen?.apparaten.find((a) => !a.binnen && this._groep(a.naam) === "laden")?.id || null;
+  }
+
+  // Per apparaat het deel uit eigen zon tot de grens, door de integratie
+  // berekend per vijf minuten of per uur. Zonder (bijv. net na een update,
+  // voor de herstart) gewoon de balken zonder verdeling.
+  async _laadHerkomst(begin, grens) {
+    const b = this._bronnen;
+    if (!b.zon.length || !b.afname.length || !b.apparaten.length) return null;
+    try {
+      return await this._hass.callWS({
+        type: "energie/herkomst",
+        start_time: new Date(begin).toISOString(),
+        end_time: new Date(Math.max(begin, grens)).toISOString(),
+        afname: b.afname,
+        terug: b.terug,
+        zon: b.zon,
+        apparaten: b.apparaten.map((a) => a.id),
+        auto: this._autoId(),
+        auto_zon: this._extern("laadenergie_zon") || null,
+      });
+    } catch (err) {
+      return null;
+    }
+  }
+
+  // Aandeel eigen zon in het huisverbruik op dit moment, voor wat er sinds de
+  // grens bij is gekomen.
+  _zonAandeelNu() {
+    const zon = this._watt("zon_vermogen");
+    const net = this._watt("net_vermogen");
+    if (zon === null || net === null) return 0;
+    const z = Math.max(0, zon);
+    const huis = z + net;
+    if (huis <= 0) return z > 0 ? 1 : 0;
+    return Math.min(1, z / huis);
   }
 
   // Dezelfde periode vorig jaar, tot en met dezelfde dag (voor gas).
@@ -787,9 +829,9 @@ class EnergiePanel extends HTMLElement {
       </div>`;
     const stroomTegel = !c ? laden : `
       <div class="groot">${fmt(c.verbruik, c.verbruik < 100 ? 1 : 0)} <small>kWh verbruikt</small></div>
-      <div class="sub">net ${kwh(c.afname)}${c.zon !== null ? ` · eigen zon ${kwh(c.zelf)}` : ""}${c.terug ? ` · terug ${kwh(c.terug)}` : ""}</div>
+      <div class="sub">net ${kwh(c.afname)}${c.zon !== null ? ` · zon ${kwh(c.zelf)}` : ""}${c.terug ? ` · terug ${kwh(c.terug)}` : ""}</div>
       ${c.verbruik ? `<div class="splits"><span style="width:${procent(c.zelf ?? 0, c.verbruik)}%;background:var(--en-zon)"></span><span style="width:${procent(c.afname ?? 0, c.verbruik)}%;background:var(--en-net)"></span></div>
-      <div class="sub">${fmt(procent(c.zelf ?? 0, c.verbruik))}% uit eigen zon</div>` : ""}`;
+      <div class="sub">${fmt(procent(c.zelf ?? 0, c.verbruik))}% uit zon</div>` : ""}`;
     const gasTegel = !c ? laden : `
       <div class="groot">${c.gas === null ? "–" : fmt(c.gas, c.gas < 100 ? 2 : 0)} <small>m³</small></div>
       <div class="sub">${c.kostGas === null ? "" : euro(c.kostGas)}${this._periode !== "dag" && c.gas !== null ? ` · ${m3(c.gas / dagen)} per dag` : ""}</div>`;
@@ -956,21 +998,63 @@ class EnergiePanel extends HTMLElement {
     const rijen = b.apparaten
       .map((a) => ({ ...a, kwh: this._totaal(a.id) ?? (this._st(a.id) ? 0 : null) }))
       .filter((a) => a.kwh !== null);
+    // Herkomst: het zon-deel tot de grens uit de integratie, plus wat er sinds
+    // de grens bij kwam naar het aandeel zon van nu (de laadpaal: de teller
+    // van de Laadplanner).
+    const p = this._perioden[this._periode];
+    const h = c.zon !== null ? p?.herkomst : null;
+    if (h) {
+      const sinds = Math.max(p.grens, p.begin);
+      const autoId = this._autoId();
+      const autoZon = this._extern("laadenergie_zon");
+      const aandeelNu = this._zonAandeelNu();
+      for (const a of rijen) {
+        const r = h.apparaten?.[a.id];
+        if (!r) continue;
+        const erbij = Math.max(0, a.kwh - r.totaal);
+        const zonErbij = a.id === autoId && autoZon ? Math.min(erbij, this._sinds(autoZon, sinds)) : erbij * aandeelNu;
+        a.zon = Math.min(a.kwh, Math.max(0, r.zon + zonErbij));
+      }
+    }
     // Alleen apparaten die niet binnen een ander apparaat vallen tellen mee voor "overig".
-    const gemeten = som(rijen.filter((a) => !a.binnen).map((a) => a.kwh));
+    const hoofd = rijen.filter((a) => !a.binnen);
+    const gemeten = som(hoofd.map((a) => a.kwh));
     const overig = Math.max(0, c.verbruik - gemeten);
-    if (c.verbruik) rijen.push({ naam: "Overig verbruik", kwh: overig, klasse: "overig" });
+    if (c.verbruik) {
+      // Overig: de eigen zon die niet bij een apparaat terechtkwam, zodat geel
+      // opgeteld gelijk is aan "zon" bij Stroom.
+      const zon = h && hoofd.every((a) => a.zon !== undefined)
+        ? Math.min(overig, Math.max(0, (c.zelf ?? 0) - som(hoofd.map((a) => a.zon))))
+        : undefined;
+      rijen.push({ naam: "Overig verbruik", kwh: overig, zon, klasse: "overig" });
+    }
     // Alles op verbruik, "Overig" incluis; bij gelijk verbruik blijft de volgorde van de instellingen.
     rijen.sort((x, y) => y.kwh - x.kwh);
     // Balken lopen tot het aandeel in het totale verbruik, zodat de breedte klopt met het percentage.
     const max = c.verbruik || Math.max(0.001, ...rijen.map((a) => a.kwh));
-    const rij = (naam, waarde, klasse = "") => `<div class="apparaat">
-      <div class="rij"><span class="apparaat-naam">${esc(naam)}</span><span class="sub">${kwh(waarde)}${c.verbruik ? ` · ${fmt(procent(waarde, c.verbruik))}%` : ""}</span></div>
-      <div class="balk-bak"><span class="${klasse}" style="width:${Math.min(100, (waarde / max) * 100)}%"></span></div>
-    </div>`;
+    const metHerkomst = rijen.some((a) => a.zon !== undefined);
+    const rij = (a) => {
+      const breedte = Math.min(100, (a.kwh / max) * 100);
+      const gesplitst = a.zon !== undefined;
+      const zonDeel = gesplitst && a.kwh > 0 ? (a.zon / a.kwh) * 100 : 0;
+      const balk = gesplitst
+        ? `<span class="vulling ${a.klasse || ""}" style="width:${breedte}%"><i class="zon" style="width:${zonDeel}%"></i><i class="net"></i></span>`
+        : `<span class="${a.klasse || ""}" style="width:${breedte}%"></span>`;
+      const verdeling = gesplitst && a.kwh > 0
+        ? `<div class="herkomst sub"><span><i class="stip" style="background:var(--en-zon)"></i>zon ${kwh(a.zon)} (${fmt(zonDeel)}%)</span><span><i class="stip" style="background:var(--en-net)"></i>net ${kwh(a.kwh - a.zon)}</span></div>`
+        : "";
+      return `<div class="apparaat">
+        <div class="rij"><span class="apparaat-naam">${esc(a.naam)}</span><span class="sub">${kwh(a.kwh)}${c.verbruik ? ` · ${fmt(procent(a.kwh, c.verbruik))}%` : ""}</span></div>
+        <div class="balk-bak">${balk}</div>
+        ${verdeling}
+      </div>`;
+    };
+    const legenda = metHerkomst
+      ? `<div class="legenda kop"><span><i style="background:var(--en-zon)"></i>zon</span><span><i style="background:var(--en-net)"></i>net</span></div>`
+      : "";
     return `<section class="kaart">
-      <h2>Apparaten ${this._periodeNaam()}</h2>
-      ${rijen.map((a) => rij(a.naam, a.kwh, a.klasse)).join("")}
+      <div class="rij"><h2>Apparaten ${this._periodeNaam()}</h2>${legenda}</div>
+      ${rijen.map(rij).join("")}
     </section>`;
   }
 
@@ -1517,7 +1601,7 @@ class EnergiePanel extends HTMLElement {
         <button class="knop licht" data-actie="instellingen">Energie-instellingen</button>
         <button class="knop licht" data-actie="opties">Opties</button>
       </div>
-      <p class="sub">Meters, apparaten en prijzen komen uit de energie-instellingen van Home Assistant. De totalen lopen live mee met de meters; de lichtere staaf is het lopende uur, de lopende dag of maand.</p>
+      <p class="sub">Meters, apparaten en prijzen komen uit de energie-instellingen van Home Assistant. De totalen lopen live mee met de meters; de lichtere staaf is het lopende uur, de lopende dag of maand. Per apparaat is per vijf minuten (ouder dan de bewaartermijn: per uur) bepaald welk deel uit zon kwam: naar rato van de zon in het huisverbruik, voor de laadpaal volgens de Laadplanner.</p>
     </section>`;
   }
 }
@@ -1633,6 +1717,13 @@ const CSS = `
   .balk-bak span.midden { background: var(--en-gas) !important; }
   .balk-bak span.hoog { background: var(--error-color, #db4437) !important; }
   .balk-bak span.overig { background: var(--secondary-text-color); opacity: .5; }
+  .balk-bak span.vulling { display: flex; overflow: hidden; background: transparent; }
+  .balk-bak span.vulling.overig { opacity: .75; }
+  .vulling i { display: block; height: 100%; }
+  .vulling i.zon { background: var(--en-zon); }
+  .vulling i.net { flex: 1; background: var(--en-net); }
+  .apparaat .herkomst { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; font-size: 12px; }
+  .herkomst span { display: inline-flex; align-items: center; gap: 5px; }
 
   .tabel { display: grid; gap: 6px; font-size: 14px; }
   .tabel > div { display: grid; grid-template-columns: 1fr 90px 90px; gap: 8px; }
@@ -1702,6 +1793,7 @@ const CSS = `
   .legenda i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; }
   .legenda i.lijn { height: 0; border-radius: 0; border-top: 2px solid; background: none; vertical-align: 3px; }
   .legenda i.lijn.streep { border-top-style: dashed; }
+  .legenda.kop { margin-top: 0; }
 
   @media (min-width: 700px) {
     main { padding: 8px 24px 32px; gap: 16px; }

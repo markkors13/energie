@@ -19,7 +19,8 @@
           "fase_vermogen_3": "Phase L3 power (sensor, W)",
           "fase_stroom_1": "Phase L1 current (sensor, A)",
           "fase_stroom_2": "Phase L2 current (sensor, A)",
-          "fase_stroom_3": "Phase L3 current (sensor, A)"
+          "fase_stroom_3": "Phase L3 current (sensor, A)",
+          "laadenergie_zon": "Charging energy from solar (Laadplanner, kWh)"
         }
       }
     }
@@ -41,7 +42,8 @@
           "fase_vermogen_3": "Phase L3 power (sensor, W)",
           "fase_stroom_1": "Phase L1 current (sensor, A)",
           "fase_stroom_2": "Phase L2 current (sensor, A)",
-          "fase_stroom_3": "Phase L3 current (sensor, A)"
+          "fase_stroom_3": "Phase L3 current (sensor, A)",
+          "laadenergie_zon": "Charging energy from solar (Laadplanner, kWh)"
         },
         "data_description": {
           "hoofdzekering_a": "Full scale of the phase load bars."

@@ -12,6 +12,8 @@ ENTITEIT_VELDEN: list[tuple[str, list[str], bool]] = [
     ("thuisverbruik", ["sensor"], False),
     *((f"fase_vermogen_{n}", ["sensor"], False) for n in (1, 2, 3)),
     *((f"fase_stroom_{n}", ["sensor"], False) for n in (1, 2, 3)),
+    # Teller van de Laadplanner: het deel van de laadenergie uit zonneoverschot.
+    ("laadenergie_zon", ["sensor"], False),
 ]
 
 # Standaardwaarden, gecontroleerd in Home Assistant op 2026-12-06.
@@ -25,6 +27,7 @@ STANDAARD_ENTITEITEN: dict[str, str] = {
     "fase_stroom_1": "sensor.electricity_meter_current_phase_l1",
     "fase_stroom_2": "sensor.electricity_meter_current_phase_l2",
     "fase_stroom_3": "sensor.electricity_meter_current_phase_l3",
+    "laadenergie_zon": "sensor.laadplanner_laadenergie_zon",
 }
 
 # Opties.
