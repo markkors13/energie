@@ -1145,16 +1145,17 @@ class EnergiePanel extends HTMLElement {
     const H = W < 500 ? 150 : 180;
     const m = { l: 36, r: 8, t: 20, b: 22 };
     const xt = (t) => m.l + ((t - t0) / LIVE_VENSTER) * (W - m.l - m.r);
-    const hi = Math.max(1000, ...vakken.map((v) => v.v));
+    // Y-as mee met het vermogen; vanaf 0, zodat de staven kloppen.
+    const hi = Math.max(100, ...vakken.map((v) => v.v));
     const lo = Math.min(0, ...vakken.map((v) => v.v));
-    const schaal = 500 * Math.max(1, Math.ceil((hi - lo) / 2000));
+    const schaal = [50, 100, 200, 500, 1000, 2000, 5000].find((s) => (hi - lo) / s <= 4) || 10000;
     const boven = Math.ceil(hi / schaal) * schaal;
     const onder = Math.floor(lo / schaal) * schaal;
     const y = (w) => m.t + (1 - (w - onder) / (boven - onder)) * (H - m.t - m.b);
     const delen = [];
     for (let w = onder; w <= boven; w += schaal) {
       delen.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${y(w)}" y2="${y(w)}" class="${w === 0 ? "nul-lijn" : "raster-lijn"}"/>`);
-      delen.push(`<text x="${m.l - 5}" y="${y(w) + 4}" class="as as-l">${fmt(w / 1000, schaal < 1000 ? 1 : 0)}</text>`);
+      delen.push(`<text x="${m.l - 5}" y="${y(w) + 4}" class="as as-l">${fmt(w / 1000, schaal < 100 ? 2 : schaal < 1000 ? 1 : 0)}</text>`);
     }
     const breed = Math.max(1, (W - m.l - m.r) / (LIVE_VENSTER / stap) - 0.6);
     for (const v of vakken) {
@@ -1196,16 +1197,16 @@ class EnergiePanel extends HTMLElement {
     const kolom = (W - m.l - m.r) / n;
     const balk = Math.max(2, kolom * 0.7);
     const terugW = (i) => terug[i]?.v || 0;
-    const hi = Math.max(0.5, ...afname.map((s) => s.v || 0), ...zon.map((s) => s.v || 0));
+    const hi = Math.max(0.1, ...afname.map((s) => s.v || 0), ...zon.map((s) => s.v || 0));
     const lo = -Math.max(0, ...afname.map((_, i) => terugW(i)));
-    const schaalStap = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].find((s) => (hi - lo) / s <= 5) || 5000;
+    const schaalStap = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].find((s) => (hi - lo) / s <= 5) || 5000;
     const boven = Math.ceil(hi / schaalStap) * schaalStap;
     const onder = Math.floor(lo / schaalStap) * schaalStap;
     const y = (k) => m.t + (1 - (k - onder) / (boven - onder)) * (H - m.t - m.b);
     const delen = [];
     for (let k = onder; k <= boven + 1e-9; k += schaalStap) {
       delen.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${y(k)}" y2="${y(k)}" class="${Math.abs(k) < 1e-9 ? "nul-lijn" : "raster-lijn"}"/>`);
-      delen.push(`<text x="${m.l - 5}" y="${y(k) + 4}" class="as as-l">${fmt(k, schaalStap < 1 ? 1 : 0)}</text>`);
+      delen.push(`<text x="${m.l - 5}" y="${y(k) + 4}" class="as as-l">${fmt(k, schaalStap < 0.1 ? 2 : schaalStap < 1 ? 1 : 0)}</text>`);
     }
     afname.forEach((s, i) => {
       const x = m.l + i * kolom + (kolom - balk) / 2;
@@ -1569,16 +1570,16 @@ class EnergiePanel extends HTMLElement {
     const n = vakken.length;
     const kolom = (W - m.l - m.r) / n;
     const balk = Math.max(2, kolom * 0.7);
-    const hi = Math.max(0.2, ...vakken.map((s) => s.afname + s.gas));
+    const hi = Math.max(0.05, ...vakken.map((s) => s.afname + s.gas));
     const lo = -Math.max(0, ...vakken.map((s) => s.vergoeding));
-    const stap = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((s) => (hi - lo) / s <= 5) || 2000;
+    const stap = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((s) => (hi - lo) / s <= 5) || 2000;
     const boven = Math.ceil(hi / stap) * stap;
     const onder = Math.floor(lo / stap) * stap;
     const y = (k) => m.t + (1 - (k - onder) / (boven - onder)) * (H - m.t - m.b);
     const delen = [];
     for (let k = onder; k <= boven + 1e-9; k += stap) {
       delen.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${y(k)}" y2="${y(k)}" class="${Math.abs(k) < 1e-9 ? "nul-lijn" : "raster-lijn"}"/>`);
-      delen.push(`<text x="${m.l - 5}" y="${y(k) + 4}" class="as as-l">${fmt(k, stap < 1 ? 1 : 0)}</text>`);
+      delen.push(`<text x="${m.l - 5}" y="${y(k) + 4}" class="as as-l">${fmt(k, stap < 0.1 ? 2 : stap < 1 ? 1 : 0)}</text>`);
     }
     const rect = (x, y1, y2, kleur, lopend) =>
       y2 - y1 > 0.2 ? `<rect x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${balk.toFixed(1)}" height="${(y2 - y1).toFixed(1)}" style="fill:${kleur}" class="${lopend ? "lopend" : ""}"/>` : "";
