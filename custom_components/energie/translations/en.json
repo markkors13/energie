@@ -20,14 +20,17 @@
           "fase_stroom_1": "Phase L1 current (sensor, A)",
           "fase_stroom_2": "Phase L2 current (sensor, A)",
           "fase_stroom_3": "Phase L3 current (sensor, A)",
-          "laadenergie_zon": "Charging energy from solar (Laadplanner, kWh)"
+          "laadenergie_zon": "Charging energy from solar (Laadplanner, kWh)",
+          "water_totaal": "Water meter: total usage (sensor, m³)",
+          "water_doorstroming": "Water meter: flow rate (sensor, L/min)"
         }
       }
     }
   },
   "options": {
     "error": {
-      "entiteit_onbekend": "This entity does not exist in Home Assistant."
+      "entiteit_onbekend": "This entity does not exist in Home Assistant.",
+      "historie_ongeldig": "Use one line per period, such as 01-01-2024 31-12-2024 100, without overlapping periods."
     },
     "step": {
       "init": {
@@ -43,10 +46,17 @@
           "fase_stroom_1": "Phase L1 current (sensor, A)",
           "fase_stroom_2": "Phase L2 current (sensor, A)",
           "fase_stroom_3": "Phase L3 current (sensor, A)",
-          "laadenergie_zon": "Charging energy from solar (Laadplanner, kWh)"
+          "laadenergie_zon": "Charging energy from solar (Laadplanner, kWh)",
+          "water_totaal": "Water meter: total usage (sensor, m³)",
+          "water_doorstroming": "Water meter: flow rate (sensor, L/min)",
+          "water_tarief": "Water price",
+          "water_historie": "Earlier water usage"
         },
         "data_description": {
-          "hoofdzekering_a": "Full scale of the phase load bars."
+          "hoofdzekering_a": "Full scale of the phase load bars.",
+          "water_totaal": "Used for usage and costs per period. Leave empty to use the water source from the Home Assistant energy settings.",
+          "water_tarief": "Price per m³ including taxes, excluding standing charges. Leave empty to show usage without costs.",
+          "water_historie": "One period per line: start date, end date (inclusive) and m³, for example 01-01-2024 31-12-2024 100. Only used for comparison."
         }
       }
     }

@@ -1,6 +1,6 @@
 # Energie
 
-Home Assistant-integratie met een eigen zijbalkpaneel voor stroom en gas, als
+Home Assistant-integratie met een eigen zijbalkpaneel voor stroom, gas en water, als
 alternatief voor het standaard energiedashboard, in dezelfde stijl als de
 Laadplanner, Warmtepomp, Zonnepanelen en Woning.
 
@@ -20,13 +20,15 @@ Meters, apparaten en prijzen komen uit de energie-instellingen van Home
 Assistant (`energy/get_prefs`); de kostensensoren die Home Assistant daarvoor
 maakt uit `energy/info`. Wat in het standaard dashboard staat, staat hier ook.
 In de integratie zelf kies je alleen de momentwaarden: netvermogen,
-zonnevermogen, thuisverbruik en per fase het vermogen en de stroom.
+zonnevermogen, thuisverbruik en per fase het vermogen en de stroom. Ook de
+watermeter en het watertarief stel je daar in (zie hieronder).
 
 ## Paneel
 
-- **Overzicht**: netvermogen nu, kosten (stroom en gas), verbruik met het deel
-  uit zon, gas, bollen zoals in het energiedashboard (zon, net en gas →
-  huis → verwarming, warm water, laadpaal en overig, met teruglevering) en het verbruik per
+- **Overzicht**: netvermogen nu, kosten (stroom, gas en water), verbruik met het deel
+  uit zon, gas, een getekend huis (zon, net en gas →
+  huis → verwarming, warm water, laadpaal en overig, met teruglevering; een
+  dikkere lijn is meer kWh, streepjes lopen waar nu iets stroomt) en het verbruik per
   apparaat, voor vandaag, deze week, maand of dit jaar. De groepen worden
   herkend aan de apparaatnamen in de energie-instellingen.
 
@@ -38,9 +40,43 @@ zonnevermogen, thuisverbruik en per fase het vermogen en de stroom.
   vergelijking met dezelfde periode vorig jaar en het verbruik per uur, dag of
   maand.
 
+- **Water** (alleen met een gekoppelde watermeter): water vandaag, de
+  doorstroming nu en het afgelopen uur, kosten, het gemiddelde per dag,
+  vergelijking met vorig jaar en het verbruik per uur, dag of maand.
+
 - **Kosten**: de kosten van vandaag, deze week, maand of dit jaar: stroom
-  (afname en teruglevering) en gas met de gemiddelde prijs die je betaalde,
+  (afname en teruglevering), gas en water met de gemiddelde prijs die je betaalde,
   een grafiek per uur, dag of maand en de duurste en goedkoopste periode.
+
+## Water
+
+Bij Opties (Settings → Devices & services → Energie → Configure, of de knop
+*Opties* in het paneel) staan vier velden:
+
+- **Watermeter: totaalstand** (m³): voor verbruik en kosten. Leeg: de
+  waterbron uit de energie-instellingen, als die er is.
+- **Watermeter: doorstroming** (L/min): optioneel, voor de waarde "nu".
+- **Watertarief** (€/m³): de prijs per m³ inclusief belastingen, zonder
+  vastrecht. Leeg: de kosten die Home Assistant voor de waterbron bijhoudt, of
+  geen kosten.
+- **Eerder waterverbruik**: verbruik van voor de meter, bijvoorbeeld van de
+  jaarafrekening. Eén periode per regel: `01-01-2024 31-12-2024 100`
+  (begindatum, einddatum t/m, m³), zonder overlap.
+
+Het eerdere verbruik telt niet mee in totalen, kosten of grafieken. Het tabblad
+Water toont het gemiddelde per dag ernaast. Dekt het dezelfde maand of hetzelfde
+jaar een jaar eerder volledig, dan staat er ook een vergelijking met "ongeveer":
+het verbruik is dan gelijk over de dagen verdeeld. Gemeten cijfers gaan voor.
+
+Kosten zijn verbruik × het ingevulde tarief. Een nieuw tarief geldt ook voor
+het verbruik dat je terugkijkt; pas het dus rond de jaarwisseling aan.
+
+Zonder watermeter blijft het paneel zoals het was: geen tabblad en geen kaarten
+voor water. Zolang er nog geen statistieken zijn, staat er "–" en geen 0.
+
+De HomeWizard-watermeter (integratie *HomeWizard*) levert beide sensoren,
+"Total water usage" en "Water usage". Dat werkt alleen met voeding via USB-C: op
+batterijen is de lokale API niet beschikbaar.
 
 ## Zon of net per apparaat
 
@@ -58,6 +94,16 @@ statistieken bewaart en daarvoor per uur:
 
 Wat er sinds de laatste vijfminutengrens bij kwam, telt mee naar het aandeel
 zon van dit moment.
+
+## Testen
+
+```
+pip install -r requirements_test.txt
+pytest
+```
+
+De tests dekken de verdeling over zon en net (`herkomst.py`) en de opties
+(`opties.py`) en draaien zonder Home Assistant.
 
 ## Installeren
 

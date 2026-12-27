@@ -20,14 +20,17 @@
           "fase_stroom_1": "Stroom fase L1 (sensor, A)",
           "fase_stroom_2": "Stroom fase L2 (sensor, A)",
           "fase_stroom_3": "Stroom fase L3 (sensor, A)",
-          "laadenergie_zon": "Laadenergie uit zon (Laadplanner, kWh)"
+          "laadenergie_zon": "Laadenergie uit zon (Laadplanner, kWh)",
+          "water_totaal": "Watermeter: totaalstand (sensor, m³)",
+          "water_doorstroming": "Watermeter: doorstroming (sensor, L/min)"
         }
       }
     }
   },
   "options": {
     "error": {
-      "entiteit_onbekend": "Deze entiteit bestaat niet in Home Assistant."
+      "entiteit_onbekend": "Deze entiteit bestaat niet in Home Assistant.",
+      "historie_ongeldig": "Gebruik per periode één regel, zoals 01-01-2024 31-12-2024 100, zonder overlappende periodes."
     },
     "step": {
       "init": {
@@ -43,10 +46,17 @@
           "fase_stroom_1": "Stroom fase L1 (sensor, A)",
           "fase_stroom_2": "Stroom fase L2 (sensor, A)",
           "fase_stroom_3": "Stroom fase L3 (sensor, A)",
-          "laadenergie_zon": "Laadenergie uit zon (Laadplanner, kWh)"
+          "laadenergie_zon": "Laadenergie uit zon (Laadplanner, kWh)",
+          "water_totaal": "Watermeter: totaalstand (sensor, m³)",
+          "water_doorstroming": "Watermeter: doorstroming (sensor, L/min)",
+          "water_tarief": "Watertarief",
+          "water_historie": "Eerder waterverbruik"
         },
         "data_description": {
-          "hoofdzekering_a": "Volle schaal van de fasebalken."
+          "hoofdzekering_a": "Volle schaal van de fasebalken.",
+          "water_totaal": "Voor verbruik en kosten per periode. Leeg: de waterbron uit de energie-instellingen van Home Assistant, als die er is.",
+          "water_tarief": "Prijs per m³ inclusief belastingen, zonder vastrecht. Leeg: wel verbruik, geen kosten.",
+          "water_historie": "Eén periode per regel: begindatum, einddatum (t/m) en m³, bijvoorbeeld 01-01-2024 31-12-2024 100. Alleen voor de vergelijking."
         }
       }
     }

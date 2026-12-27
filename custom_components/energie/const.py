@@ -14,7 +14,17 @@ ENTITEIT_VELDEN: list[tuple[str, list[str], bool]] = [
     *((f"fase_stroom_{n}", ["sensor"], False) for n in (1, 2, 3)),
     # Teller van de Laadplanner: het deel van de laadenergie uit zonneoverschot.
     ("laadenergie_zon", ["sensor"], False),
+    # Watermeter: totaalstand (m³) en doorstroming (L/min). Zonder totaalstand
+    # geldt de waterbron uit de energie-instellingen, als die er is.
+    ("water_totaal", ["sensor"], False),
+    ("water_doorstroming", ["sensor"], False),
 ]
+
+# In het formulier alleen sensoren van deze soort aanbieden.
+APPARAATKLASSEN: dict[str, str] = {
+    "water_totaal": "water",
+    "water_doorstroming": "volume_flow_rate",
+}
 
 # Standaardwaarden, gecontroleerd in Home Assistant op 2026-12-06.
 STANDAARD_ENTITEITEN: dict[str, str] = {
@@ -33,6 +43,10 @@ STANDAARD_ENTITEITEN: dict[str, str] = {
 # Opties.
 CONF_HOOFDZEKERING = "hoofdzekering_a"
 STANDAARD_HOOFDZEKERING = 25
+# Watertarief in €/m³; niet ingevuld = geen kosten (of die van Home Assistant).
+CONF_WATER_TARIEF = "water_tarief"
+# Verbruik van voor de watermeter (jaarafrekening), één periode per regel.
+CONF_WATER_HISTORIE = "water_historie"
 
 # Paneel.
 PANEEL_URL = "energie"

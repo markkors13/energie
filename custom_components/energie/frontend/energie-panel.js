@@ -15,6 +15,7 @@ const TABS = [
   ["overzicht", "Overzicht"],
   ["stroom", "Stroom"],
   ["gas", "Gas"],
+  ["water", "Water"],
   ["kosten", "Kosten"],
 ];
 const PERIODES = [
@@ -50,6 +51,8 @@ const fmt = (waarde, decimalen = 0) => {
 const kw = (w, decimalen = 2) => (getal(w) === null ? "–" : `${fmt(w / 1000, decimalen)} kW`);
 const kwh = (waarde) => (getal(waarde) === null ? "–" : `${fmt(waarde, Math.abs(waarde) < 10 ? 2 : Math.abs(waarde) < 100 ? 1 : 0)} kWh`);
 const m3 = (waarde) => (getal(waarde) === null ? "–" : `${fmt(waarde, Math.abs(waarde) < 10 ? 2 : Math.abs(waarde) < 100 ? 1 : 0)} m³`);
+// Water: onder 1 m³ in liters.
+const water = (waarde) => (getal(waarde) === null ? "–" : Math.abs(waarde) < 0.9995 ? `${fmt(waarde * 1000)} L` : m3(waarde));
 const euro = (waarde) => (getal(waarde) === null ? "–" : `${waarde < 0 ? "−" : ""}€ ${fmt(Math.abs(waarde), 2)}`);
 const procent = (deel, geheel) => (getal(deel) === null || !geheel ? null : (deel / geheel) * 100);
 const som = (lijst) => lijst.reduce((a, b) => a + (b || 0), 0);
@@ -151,8 +154,26 @@ const jaarTerug = (t) => {
   return d.getTime();
 };
 
+// Doorstroming naar liter per minuut.
+const PER_MINUUT = { "L/min": 1, "l/min": 1, "L/h": 1 / 60, "L/s": 60, "mL/s": 0.06, "m³/h": 1000 / 60, "m³/min": 1000, "m³/s": 60_000 };
+
 // Omrekening van een live meterstand naar de eenheid van de statistiek.
 const FACTOR = { Wh: 0.001, kWh: 1, MWh: 1000, GJ: 1, L: 0.001, "m³": 1 };
+
+// Tekeningen voor de energiekaart. Huis, mast en gasmeter staan met de
+// onderkant op (0,0), de andere zijn om (0,0) gecentreerd.
+const TEKENING = {
+  zon: '<g class="t-zon"><circle r="15"/><path d="M0-24v-6M0 24v6M-24 0h-6M24 0h6M-17-17l-4-4M17-17l4-4M-17 17l-4 4M17 17l4 4"/></g>',
+  huis: '<path class="t-hout" d="M-84-100L-52-154H52L84-100Z"/><rect class="t-muur" x="-70" y="-100" width="140" height="100"/><rect class="t-hout" x="-12" y="-38" width="24" height="38" rx="2"/><rect class="t-raam" x="-54" y="-38" width="26" height="20" rx="2"/><rect class="t-raam" x="28" y="-38" width="26" height="20" rx="2"/>',
+  panelen: '<path class="t-paneel" d="M-48-110L-34-146H34L48-110ZM-41-128H41M-12-146L-18-110M12-146L18-110"/>',
+  mast: '<path class="t-lijn" d="M-18 0L-4-108H4L18 0M-26-88H26M-20-68H20M-26-88v7M26-88v7M-20-68v7M20-68v7M-7-84L14-32M7-84L-14-32M-14-32L18-2M14-32L-18-2"/>',
+  gas: '<rect class="t-vlak" x="-27" y="-84" width="54" height="78" rx="8"/><path class="t-lijn" d="M-14-84v-14M14-84v-14"/><path class="t-vol" d="M0-68C4-56 17-50 14-34C12-22 5-18 0-18C-5-18-12-22-14-34C-15-43-8-47-6-55C-3-52-1-58 0-68Z"/>',
+  verwarming: '<path class="t-lijn" d="M-18-17H18a4 4 0 0 1 4 4V9a4 4 0 0 1-4 4H-18a4 4 0 0 1-4-4V-13a4 4 0 0 1 4-4ZM-11-17V13M0-17V13M11-17V13M-17 13v6M17 13v6"/>',
+  water: '<rect class="t-vlak" x="-15" y="-20" width="30" height="40" rx="8"/><path class="t-vol" d="M0-11C5-4 7-1 7 3A7 7 0 0 1-7 3C-7-1-5-4 0-11Z"/>',
+  laden: '<path class="t-lijn" d="M-26 11V-1L-18-3L-11-14H10L18-3L26 0V11Z"/><circle class="t-vol" cx="-14" cy="12" r="6"/><circle class="t-vol" cx="14" cy="12" r="6"/>',
+  koelen: '<path class="t-lijn" d="M0-20V20M-17-10L17 10M17-10L-17 10M-5-17L0-12L5-17M-5 17L0 12L5 17M-17-4L-11-6L-12-13M17 4L11 6L12 13M17-4L11-6L12-13M-17 4L-11 6L-12 13"/>',
+  overig: '<path class="t-lijn" d="M-12-8H12V0A12 12 0 0 1-12 0ZM-6-19V-8M6-19V-8M0 12V20"/>',
+};
 
 class EnergiePanel extends HTMLElement {
   constructor() {
@@ -289,6 +310,13 @@ class EnergiePanel extends HTMLElement {
     }
     try {
       this._data = await this._hass.callWS({ type: "energie/data" });
+      // Andere watermeter gekozen bij Opties: alles opnieuw met de nieuwe meter.
+      if (this._bronnen && this._bronnen.waterKeuze !== (this._extern("water_totaal") || null)) {
+        this._bronnen = null;
+        this._stand = null;
+        this._perioden = {};
+        this._vorigJaar = {};
+      }
       if (!this._bronnen || Date.now() - this._bronnen.geladen > BRONNEN_MS) await this._laadBronnen();
       this._fout = null;
       this._herladen = false;
@@ -313,11 +341,14 @@ class EnergiePanel extends HTMLElement {
     const kosten = info?.cost_sensors || {};
     const b = {
       geladen: Date.now(),
-      afname: [], terug: [], zon: [], gas: [],
-      kostAfname: [], vergoeding: [], kostGas: [],
-      stroomprijs: null, vasteStroomprijs: null, gasprijs: null, vasteGasprijs: null,
+      afname: [], terug: [], zon: [], gas: [], water: [],
+      kostAfname: [], vergoeding: [], kostGas: [], kostWater: [],
+      stroomprijs: null, vasteStroomprijs: null, gasprijs: null, vasteGasprijs: null, waterprijs: null, vasteWaterprijs: null,
+      waterKeuze: this._extern("water_totaal") || null,
       apparaten: [],
     };
+    // De watermeter uit Opties gaat voor; anders de waterbronnen van HA.
+    if (b.waterKeuze) b.water.push(b.waterKeuze);
     for (const bron of prefs?.energy_sources || []) {
       if (bron.type === "grid") {
         // Nieuw formaat: één bron per meter; oud formaat: flow_from/flow_to.
@@ -343,6 +374,12 @@ class EnergiePanel extends HTMLElement {
         if (kost) b.kostGas.push(kost);
         b.gasprijs ??= bron.entity_energy_price || null;
         b.vasteGasprijs ??= bron.number_energy_price ?? null;
+      } else if (bron.type === "water" && (!b.waterKeuze || b.waterKeuze === bron.stat_energy_from)) {
+        if (!b.waterKeuze) b.water.push(bron.stat_energy_from);
+        const kost = bron.stat_cost || kosten[bron.stat_energy_from];
+        if (kost) b.kostWater.push(kost);
+        b.waterprijs ??= bron.entity_energy_price || null;
+        b.vasteWaterprijs ??= bron.number_energy_price ?? null;
       }
     }
     b.apparaten = (prefs?.device_consumption || []).map((a) => ({
@@ -350,7 +387,7 @@ class EnergiePanel extends HTMLElement {
       naam: a.name || this._st(a.stat_consumption)?.attributes?.friendly_name || a.stat_consumption,
       binnen: a.included_in_stat || null,
     }));
-    b.alle = [...new Set([...b.afname, ...b.terug, ...b.zon, ...b.gas, ...b.kostAfname, ...b.vergoeding, ...b.kostGas, ...b.apparaten.map((a) => a.id)])].filter(Boolean);
+    b.alle = [...new Set([...b.afname, ...b.terug, ...b.zon, ...b.gas, ...b.water, ...b.kostAfname, ...b.vergoeding, ...b.kostGas, ...b.kostWater, ...b.apparaten.map((a) => a.id)])].filter(Boolean);
     this._bronnen = b;
     this._ids = null;
   }
@@ -364,7 +401,7 @@ class EnergiePanel extends HTMLElement {
     if (this._stand?.grens !== grens) taken.push(this._laadStand(grens));
     const p = this._perioden[this._periode];
     if (!p || p.grens !== grens || p.begin !== periodeBegin(this._periode)) taken.push(this._laadPeriode(this._periode, grens));
-    if (this._tab === "gas" && this._vorigJaar[this._periode]?.dag !== middernacht()) taken.push(this._laadVorigJaar(this._periode));
+    if (["gas", "water"].includes(this._tab) && this._vorigJaar[`${this._tab}-${this._periode}`]?.dag !== middernacht()) taken.push(this._laadVorigJaar(this._tab, this._periode));
     if (this._tab === "stroom" && !this._prijsPlanning() && (!this._prijzen || Date.now() - this._prijzen.geladen > PRIJS_MS)) taken.push(this._laadPrijzen());
     if (!taken.length) return Promise.resolve();
     return Promise.all(taken).then(() => {
@@ -458,11 +495,15 @@ class EnergiePanel extends HTMLElement {
     await Promise.all(
       b.alle.map(async (id) => {
         const res = await this._ws({ type: "recorder/statistic_during_period", statistic_id: id, types: ["change"], units: eenheden, ...vast });
-        totalen[id] = Math.max(0, getal(res?.change) ?? 0);
+        const verschil = getal(res?.change);
+        // Watermeter zonder statistiek in deze periode (pas gekoppeld, of niet
+        // bereikbaar): geen gegevens, en dat is iets anders dan 0 verbruik.
+        if (verschil === null && grens > begin && (b.water.includes(id) || b.kostWater.includes(id))) return;
+        totalen[id] = Math.max(0, verschil ?? 0);
       }),
     );
     const vak = VAK[periode];
-    const stafIds = [...b.afname, ...b.terug, ...b.zon, ...b.gas, ...b.kostAfname, ...b.vergoeding, ...b.kostGas];
+    const stafIds = [...b.afname, ...b.terug, ...b.zon, ...b.gas, ...b.water, ...b.kostAfname, ...b.vergoeding, ...b.kostGas, ...b.kostWater];
     const herkomstLaden = this._laadHerkomst(begin, grens);
     const ruw = stafIds.length
       ? await this._ws({
@@ -479,7 +520,24 @@ class EnergiePanel extends HTMLElement {
     for (const id of stafIds) {
       vakken[id] = new Map((ruw?.[id] || []).map((r) => [vakBegin(vak, ms(r.start)), Math.max(0, getal(r.change) || 0)]));
     }
-    this._perioden[periode] = { grens, begin, totalen, vakken, vak, herkomst: await herkomstLaden };
+    this._perioden[periode] = { grens, begin, totalen, vakken, vak, herkomst: await herkomstLaden, waterVanaf: await this._waterVanaf(ruw, vak, begin) };
+  }
+
+  // Begin van de eerste dag met watergegevens in de periode: is de meter pas
+  // later geplaatst, dan telt het gemiddelde per dag vanaf die dag.
+  async _waterVanaf(ruw, vak, begin) {
+    const ids = this._bronnen.water;
+    if (!ids.length) return null;
+    // In het jaaroverzicht zijn de vakken maanden: dan de dagen apart opvragen.
+    const dagen = vak !== "month" ? ruw : await this._ws({
+      type: "recorder/statistics_during_period",
+      start_time: new Date(begin).toISOString(),
+      statistic_ids: ids,
+      period: "day",
+      types: ["change"],
+    });
+    const eerste = Math.min(...ids.map((id) => ms(dagen?.[id]?.[0]?.start)).filter(Number.isFinite));
+    return Number.isFinite(eerste) ? Math.max(begin, middernacht(eerste)) : null;
   }
 
   // De laadpaal: het apparaat dat als laden herkend wordt (zie _groep).
@@ -522,15 +580,28 @@ class EnergiePanel extends HTMLElement {
     return Math.min(1, z / huis);
   }
 
-  // Dezelfde periode vorig jaar, tot en met dezelfde dag (voor gas).
-  async _laadVorigJaar(periode) {
-    const ids = this._bronnen.gas;
+  // Dezelfde periode vorig jaar, tot en met dezelfde dag (gas en water).
+  async _laadVorigJaar(soort, periode) {
+    const ids = this._bronnen[soort];
     if (!ids.length) return;
-    const begin = periodeBegin(periode);
-    const vast = { fixed_period: { start_time: new Date(jaarTerug(begin)).toISOString(), end_time: new Date(jaarTerug(Date.now())).toISOString() } };
+    const begin = jaarTerug(periodeBegin(periode));
+    const vast = { fixed_period: { start_time: new Date(begin).toISOString(), end_time: new Date(jaarTerug(Date.now())).toISOString() } };
     const waarden = await Promise.all(ids.map((id) => this._ws({ type: "recorder/statistic_during_period", statistic_id: id, types: ["change"], units: { volume: "m³" }, ...vast })));
     const lijst = waarden.map((r) => getal(r?.change));
-    this._vorigJaar[periode] = { dag: middernacht(), gas: lijst.some((w) => w !== null) ? som(lijst) : null };
+    let totaal = lijst.some((w) => w !== null) ? som(lijst) : null;
+    if (soort === "water" && totaal !== null) {
+      // Alleen vergelijken als de meter er toen al vanaf het begin was.
+      const eersteDag = await this._ws({
+        type: "recorder/statistics_during_period",
+        start_time: new Date(begin).toISOString(),
+        end_time: new Date(volgendVak("day", begin)).toISOString(),
+        statistic_ids: ids,
+        period: "hour",
+        types: ["change"],
+      });
+      if (!ids.some((id) => eersteDag?.[id]?.length)) totaal = null;
+    }
+    this._vorigJaar[`${soort}-${periode}`] = { dag: middernacht(), totaal };
   }
 
   // Stroomprijs vandaag (geschiedenis van de prijssensor).
@@ -599,7 +670,7 @@ class EnergiePanel extends HTMLElement {
       const b = this._bronnen;
       this._ids = [
         ...Object.values(this._data?.entiteiten || {}),
-        ...(b ? [...b.alle, b.stroomprijs, b.gasprijs].filter(Boolean) : []),
+        ...(b ? [...b.alle, b.stroomprijs, b.gasprijs, b.waterprijs].filter(Boolean) : []),
       ];
       this._idsVoor = this._data;
     }
@@ -673,8 +744,42 @@ class EnergiePanel extends HTMLElement {
     const kostAfname = this._som(b.kostAfname, periode);
     const vergoeding = this._som(b.vergoeding, periode);
     const kostGas = this._som(b.kostGas, periode);
+    const water = this._som(b.water, periode);
+    const kostWater = this._waterKosten(water, this._som(b.kostWater, periode));
     const kostStroom = kostAfname === null && vergoeding === null ? null : (kostAfname ?? 0) - (vergoeding ?? 0);
-    return { afname, terug, zon, zelf, verbruik, gas, kostAfname, vergoeding, kostStroom, kostGas, kosten: kostStroom === null && kostGas === null ? null : (kostStroom ?? 0) + (kostGas ?? 0) };
+    return { afname, terug, zon, zelf, verbruik, gas, water, kostAfname, vergoeding, kostStroom, kostGas, kostWater, kosten: kostStroom === null && kostGas === null && kostWater === null ? null : (kostStroom ?? 0) + (kostGas ?? 0) + (kostWater ?? 0) };
+  }
+
+  // Het tarief uit Opties, of null als dat niet is ingevuld.
+  _waterTarief() {
+    return getal(this._data?.water_tarief);
+  }
+
+  // Met een eigen tarief: verbruik × tarief; anders de kosten die HA bijhoudt.
+  _waterKosten(m3Water, kostenHa) {
+    const tarief = this._waterTarief();
+    if (tarief === null) return kostenHa;
+    return m3Water === null ? null : m3Water * tarief;
+  }
+
+  _heeftWaterkosten() {
+    const b = this._bronnen;
+    return b.water.length > 0 && (this._waterTarief() !== null || b.kostWater.length > 0);
+  }
+
+  // Kosten van water per vak, in dezelfde vorm als _staven.
+  _waterKostenStaven() {
+    const tarief = this._waterTarief();
+    if (!this._heeftWaterkosten()) return [];
+    if (tarief === null) return this._staven(this._bronnen.kostWater);
+    return this._staven(this._bronnen.water).map((s) => ({ ...s, v: s.v === null ? null : s.v * tarief }));
+  }
+
+  // Actuele doorstroming in L/min.
+  _doorstroming() {
+    const n = this._rolGetal("water_doorstroming");
+    if (n === null) return null;
+    return n * (PER_MINUUT[this._st(this._extern("water_doorstroming"))?.attributes?.unit_of_measurement] ?? 1);
   }
 
   // Vakken (staven) voor de grafiek; het lopende vak = realtime totaal − de rest.
@@ -694,8 +799,9 @@ class EnergiePanel extends HTMLElement {
     return uit;
   }
 
-  _gasUur() {
-    const ids = this._bronnen?.gas || [];
+  // Verbruik van gas of water in het afgelopen uur.
+  _afgelopenUur(soort) {
+    const ids = this._bronnen?.[soort] || [];
     if (!ids.length || !this._stand) return null;
     return som(ids.map((id) => this._sinds(id, Date.now() - UUR)));
   }
@@ -745,7 +851,11 @@ class EnergiePanel extends HTMLElement {
     if (!this._main || !this._hass) return;
     this._gerenderd = Date.now();
     this._nieuw = false;
-    vervang(this._tabs, TABS.map(
+    // Zonder watermeter geen tabblad Water.
+    const metWater = Boolean(this._data && this._bronnen?.water.length);
+    if (this._data && this._bronnen && !metWater && this._tab === "water") this._tab = "overzicht";
+    this._tabs.classList.toggle("vijf", metWater);
+    vervang(this._tabs, TABS.filter(([id]) => id !== "water" || metWater).map(
       ([id, naam]) =>
         `<button role="tab" aria-selected="${id === this._tab}" class="${id === this._tab ? "actief" : ""}" data-actie="tab" data-waarde="${id}">${naam}</button>`,
     ).join(""));
@@ -755,7 +865,7 @@ class EnergiePanel extends HTMLElement {
         : '<div class="kaart">Laden…</div>');
       return;
     }
-    const inhoud = { overzicht: () => this._overzicht(), stroom: () => this._stroom(), gas: () => this._gasTab(), kosten: () => this._kostenTab() }[this._tab]();
+    const inhoud = { overzicht: () => this._overzicht(), stroom: () => this._stroom(), gas: () => this._gasTab(), water: () => this._waterTab(), kosten: () => this._kostenTab() }[this._tab]();
     const fout = this._statsFout
       ? `<div class="kaart waarschuwing">Gegevens laden mislukt: ${esc(this._statsFout)} <button class="link" data-actie="vernieuw">Opnieuw</button></div>`
       : "";
@@ -795,12 +905,14 @@ class EnergiePanel extends HTMLElement {
     const zon = this._watt("zon_vermogen");
     let huis = this._watt("thuisverbruik");
     if (huis === null && net !== null && zon !== null) huis = Math.max(0, zon + net);
-    const gasUur = metGas ? this._gasUur() : null;
+    const gasUur = metGas ? this._afgelopenUur("gas") : null;
+    const stroomt = metGas ? this._doorstroming() : null;
     const prijs = this._bronnen ? this._prijs(this._bronnen.stroomprijs, this._bronnen.vasteStroomprijs) : null;
     const regels = [
       zon === null ? "" : `<div class="sub"><i class="stip" style="background:var(--en-zon)"></i> zon ${kw(Math.max(0, zon))}</div>`,
       huis === null ? "" : `<div class="sub"><i class="stip" style="background:var(--en-huis)"></i> huis ${kw(huis)}</div>`,
       gasUur === null ? "" : `<div class="sub"><i class="stip" style="background:var(--en-gas)"></i> gas ${m3(gasUur)}/uur</div>`,
+      stroomt === null ? "" : `<div class="sub"><i class="stip" style="background:var(--en-water)"></i> water ${fmt(stroomt, 1)} L/min</div>`,
     ].join("");
     return `<section class="kaart held-net">
       <div>
@@ -817,7 +929,7 @@ class EnergiePanel extends HTMLElement {
   _overzicht() {
     const c = this._cijfers();
     const b = this._bronnen;
-    if (!b.afname.length && !b.gas.length) {
+    if (!b.afname.length && !b.gas.length && !b.water.length) {
       return `<section class="kaart">In de energie-instellingen van Home Assistant staan nog geen stroom- of gasmeters. ${this._hass?.user?.is_admin ? '<div class="knoppen"><button class="knop" data-actie="instellingen">Energie-instellingen</button></div>' : ""}</section>`;
     }
     const laden = '<p class="sub">Laden…</p>';
@@ -829,6 +941,7 @@ class EnergiePanel extends HTMLElement {
         ${c.kostStroom === null ? "" : `<div class="rij"><span><i class="stip" style="background:var(--en-net)"></i> Stroom</span><span>${euro(c.kostStroom)}</span></div>
           ${c.vergoeding ? `<div class="rij sub"><span>afname ${euro(c.kostAfname)} − teruglevering ${euro(c.vergoeding)}</span></div>` : ""}`}
         ${c.kostGas === null ? "" : `<div class="rij"><span><i class="stip" style="background:var(--en-gas)"></i> Gas</span><span>${euro(c.kostGas)}</span></div>`}
+        ${c.kostWater === null ? "" : `<div class="rij"><span><i class="stip" style="background:var(--en-water)"></i> Water</span><span>${euro(c.kostWater)}</span></div>`}
       </div>`;
     const stroomTegel = !c ? laden : `
       <div class="groot">${fmt(c.verbruik, c.verbruik < 100 ? 1 : 0)} <small>kWh verbruikt</small></div>
@@ -838,6 +951,9 @@ class EnergiePanel extends HTMLElement {
     const gasTegel = !c ? laden : `
       <div class="groot">${c.gas === null ? "–" : fmt(c.gas, c.gas < 100 ? 2 : 0)} <small>m³</small></div>
       <div class="sub">${c.kostGas === null ? "" : euro(c.kostGas)}${this._periode !== "dag" && c.gas !== null ? ` · ${m3(c.gas / dagen)} per dag` : ""}</div>`;
+    const waterTegel = !c ? laden : `
+      <div class="groot">${this._waterGroot(c.water)}</div>
+      <div class="sub">${c.water === null ? "nog geen gegevens" : [c.kostWater === null ? "" : euro(c.kostWater), this._periode === "dag" ? "" : `${water(c.water / this._waterDagen())} per dag`].filter(Boolean).join(" · ")}</div>`;
     return `
       ${this._live_kaart(true)}
       ${this._segment()}
@@ -848,6 +964,7 @@ class EnergiePanel extends HTMLElement {
       <section class="raster twee">
         ${b.afname.length ? `<section class="kaart"><div class="rij"><h2>Stroom</h2><button class="link-knop" data-actie="tab" data-waarde="stroom">Details ›</button></div>${stroomTegel}</section>` : ""}
         ${b.gas.length ? `<section class="kaart"><div class="rij"><h2>Gas</h2><button class="link-knop" data-actie="tab" data-waarde="gas">Details ›</button></div>${gasTegel}</section>` : ""}
+        ${b.water.length ? `<section class="kaart"><div class="rij"><h2>Water</h2><button class="link-knop" data-actie="tab" data-waarde="water">Details ›</button></div>${waterTegel}</section>` : ""}
       </section>
       ${this._stroomverdeling(c)}
       ${this._apparatenKaart(c)}`;
@@ -890,8 +1007,8 @@ class EnergiePanel extends HTMLElement {
     };
   }
 
-  // Bollen zoals in het energiedashboard: zon boven, net – huis – gas in het
-  // midden, de grootverbruikers eronder, met bewegende stippen op de lijnen.
+  // Getekend huis: zon boven het dak, mast links, gasmeter rechts en de
+  // grootverbruikers eronder. Lijndikte = kWh; streepjes lopen waar nu iets stroomt.
   _stroomverdeling(c) {
     const b = this._bronnen;
     if (!c || !b.afname.length || !(c.verbruik > 0)) return "";
@@ -914,10 +1031,10 @@ class EnergiePanel extends HTMLElement {
     const huis = c.verbruik;
     // Koelen alleen als er gekoeld is; de andere groepen altijd (als ze bestaan).
     const onder = GROEPEN.filter(([id]) => per[id] !== undefined && (id !== "koelen" || per[id] > huis * 0.002))
-      .map(([id, naam, kleur]) => ({ naam, kleur, v: per[id], ids: ids[id] }));
+      .map(([id, naam, kleur]) => ({ id, naam, kleur, v: per[id], ids: ids[id] }));
     const gemeten = som(onder.map((r) => r.v));
     if (gemeten > huis) onder.forEach((r) => (r.v *= huis / gemeten));
-    onder.push({ naam: "Overig", kleur: "#9e9e9e", v: Math.max(0, huis - Math.min(gemeten, huis)) });
+    onder.push({ id: "overig", naam: "Overig", kleur: "#9e9e9e", v: Math.max(0, huis - Math.min(gemeten, huis)) });
     const zelf = Math.max(0, c.zelf ?? 0);
     const terug = Math.max(0, c.terug ?? 0);
     const afname = Math.max(0, c.afname ?? 0);
@@ -925,71 +1042,82 @@ class EnergiePanel extends HTMLElement {
     const metGas = b.gas.length > 0 && c.gas !== null;
     const nu = this._stroomtNu();
 
-    const W = Math.max(300, Math.round(this._grafiekBreedte));
+    const W = Math.max(280, Math.round(this._grafiekBreedte));
     const smal = W < 500;
-    const binnen = Math.min(W, 560);
+    const binnen = Math.min(W, 640);
     const x0 = (W - binnen) / 2;
-    const R = smal ? 37 : 44;
-    const xL = x0 + R + 2, xM = W / 2, xR = x0 + binnen - R - 2;
-    const yTop = metZon ? R + 2 : -R;
-    const yMid = metZon ? yTop + 2 * R + (smal ? 40 : 52) : R + 2;
-    const stap = binnen / onder.length;
-    const r = Math.min(smal ? 29 : 34, stap / 2 - 5);
-    const yBot = yMid + R + (smal ? 56 : 68) + r;
-    const H = Math.ceil(yBot + r + 36);
+    const xM = W / 2;
+    const xL = Math.max(x0 + 46, xM - 230);
+    const xR = W - xL;
+    const k = smal ? 0.8 : 1; // schaal van de tekeningen
+    // Onderkant van huis, mast en gasmeter.
+    const y0 = (metZon ? 258 : 158) * k + 2;
+    const stap = Math.min(binnen / onder.length, 110);
+    const xs = onder.map((_, i) => xM + stap * (i - (onder.length - 1) / 2));
+    // Staan de buitenste verbruikers onder de tekst van net of gas, dan
+    // buigen de lijnen pas daaronder af.
+    const yBocht = xs[0] < xL + 58 ? y0 + 54 : y0 + 6;
+    const yTop = yBocht + (yBocht > y0 + 6 ? 40 : 66);
+    const yIcoon = yTop + 26 * k;
+    const yTekst = yIcoon + 26 * k + 18;
+    const H = Math.ceil(yTekst + 36);
     const f = (n) => n.toFixed(1);
 
     const delen = [];
-    const lijn = (pad, kleur, actief, terugwaarts = false) => {
-      delen.push(`<path d="${pad}" class="bol-lijn" style="stroke:${kleur}"/>`);
-      if (actief) delen.push(`<circle r="3" style="fill:${kleur}"><animateMotion dur="2.4s" repeatCount="indefinite" path="${pad}"${terugwaarts ? ' keyPoints="1;0" keyTimes="0;1" calcMode="linear"' : ""}/></circle>`);
+    const dikte = (v) => 1.5 + 8 * Math.min(1, Math.max(0, v) / huis);
+    const lijn = (pad, kleur, breed, actief, leeg = false) => {
+      delen.push(`<path d="${pad}" class="stroom${leeg ? " leeg" : ""}" style="stroke:${kleur};stroke-width:${f(breed)}"/>`);
+      delen.push(`<path d="${pad}" class="${actief ? "stroomt" : "stil"}"/>`);
     };
-    // Lijnen eerst, de bollen eroverheen.
+    const teken = (x, y, inhoud, kleur) => delen.push(`<g transform="translate(${f(x)} ${f(y)}) scale(${k})"${kleur ? ` style="color:${kleur}"` : ""}>${inhoud}</g>`);
+    const tekst = (x, y, waarde, klasse, anker = "middle") => delen.push(`<text x="${f(x)}" y="${f(y)}" class="${klasse}" text-anchor="${anker}">${esc(waarde)}</text>`);
+
+    const yLijn = y0 - 46 * k;
     if (metZon) {
-      lijn(`M${f(xM)} ${f(yTop + R)}L${f(xM)} ${f(yMid - R)}`, "var(--en-zon)", nu.zonHuis);
-      const a = Math.PI * 0.75;
-      lijn(`M${f(xM + R * Math.cos(a))} ${f(yTop + R * Math.sin(a))}Q${f(xL)} ${f(yTop + R * 0.7)} ${f(xL)} ${f(yMid - R)}`, "var(--en-terug)", nu.terug);
+      lijn(`M${f(xM)} ${f(y0 - 192 * k)}V${f(y0 - 156 * k)}`, "var(--en-zon)", dikte(zelf), nu.zonHuis, !(zelf > 0));
+      if (b.terug.length) {
+        lijn(`M${f(xM - 62 * k)} ${f(y0 - 134 * k)}C${f(xM - 100 * k)} ${f(y0 - 150 * k)} ${f(xL + 30 * k)} ${f(y0 - 160 * k)} ${f(xL + 9 * k)} ${f(y0 - 114 * k)}`, "var(--en-terug)", dikte(terug), nu.terug, !(terug > 0));
+      }
+      teken(xM, y0 - 226 * k, TEKENING.zon);
+      tekst(xM + 42 * k, y0 - 226 * k - 3, "Zon", "sch-naam", "start");
+      tekst(xM + 42 * k, y0 - 226 * k + 13, kwh(c.zon), "sch-waarde", "start");
     }
-    lijn(`M${f(xL + R)} ${f(yMid)}L${f(xM - R)} ${f(yMid)}`, "var(--en-net)", nu.afname);
-    if (metGas) lijn(`M${f(xR - R)} ${f(yMid)}L${f(xM + R)} ${f(yMid)}`, "var(--en-gas)", nu.gas);
-    const xs = onder.map((_, i) => x0 + stap * (i + 0.5));
+    lijn(`M${f(xL + 30 * k)} ${f(yLijn)}H${f(xM - 73 * k)}`, "var(--en-net)", dikte(afname), nu.afname, !(afname > 0));
+    if (metGas) lijn(`M${f(xR - 30 * k)} ${f(yLijn)}H${f(xM + 73 * k)}`, "var(--en-gas)", 3, nu.gas, !(c.gas > 0));
     onder.forEach((o, i) => {
       const xi = xs[i];
-      const midden = (yMid + R + yBot - r) / 2;
-      lijn(`M${f(xM)} ${f(yMid + R)}C${f(xM)} ${f(midden)} ${f(xi)} ${f(midden)} ${f(xi)} ${f(yBot - r)}`, o.kleur, o.ids ? o.ids.some((id) => nu.meter(id)) : nu.huis);
+      const van = xM + (i - (onder.length - 1) / 2) * 11;
+      const midden = (yBocht + yTop) / 2;
+      lijn(`M${f(van)} ${f(y0 + 6)}V${f(yBocht)}C${f(van)} ${f(midden + 8)} ${f(xi)} ${f(midden - 8)} ${f(xi)} ${f(yTop)}`, o.kleur, dikte(o.v), o.v > 0 && (o.ids ? o.ids.some((id) => nu.meter(id)) : nu.huis), !(o.v > 0));
     });
 
-    const bol = (x, y, straal, kleur, regels, extra = "") => {
-      delen.push(`<circle cx="${f(x)}" cy="${f(y)}" r="${straal}" class="bol" style="stroke:${kleur}"/>${extra}`);
-      const hoogte = 15;
-      const start = y - ((regels.length - 1) * hoogte) / 2;
-      regels.forEach(([tekst, klasse, kleurTekst], i) => {
-        delen.push(`<text x="${f(x)}" y="${f(start + i * hoogte + 4)}" class="${klasse}" text-anchor="middle"${kleurTekst ? ` style="fill:${kleurTekst}"` : ""}>${tekst}</text>`);
-      });
-    };
-    const getalKwh = (v) => esc(kwh(v).replace(" kWh", ""));
-    if (metZon) bol(xM, yTop, R, "var(--en-zon)", [["Zon", "bol-naam"], [getalKwh(c.zon), "bol-waarde"], ["kWh", "bol-naam"]]);
-    bol(xL, yMid, R, "var(--en-net)", [
-      ["Net", "bol-naam"],
-      [`→ ${getalKwh(afname)}`, "bol-waarde"],
-      ...(metZon || terug ? [[`← ${getalKwh(terug)}`, "bol-waarde", "var(--en-terug)"]] : [["kWh", "bol-naam"]]),
-    ]);
-    if (metGas) bol(xR, yMid, R, "var(--en-gas)", [["Gas", "bol-naam"], [esc(m3(c.gas).replace(" m³", "")), "bol-waarde"], ["m³", "bol-naam"]]);
-    // Huisring verdeeld naar herkomst: zon en net.
-    const omtrek = 2 * Math.PI * R;
-    const zonDeel = huis ? (zelf / huis) * omtrek : 0;
-    const ring = metZon && zonDeel > 0
-      ? `<circle cx="${f(xM)}" cy="${f(yMid)}" r="${R}" class="bol-ring" style="stroke:var(--en-zon);stroke-dasharray:${f(zonDeel)} ${f(omtrek)}" transform="rotate(-90 ${f(xM)} ${f(yMid)})"/>`
-      : "";
-    bol(xM, yMid, R, "var(--en-net)", [["Huis", "bol-naam"], [getalKwh(huis), "bol-waarde"], ["kWh", "bol-naam"]], ring);
+    teken(xL, y0, TEKENING.mast, "var(--en-net)");
+    tekst(xL, y0 + 18, "Net", "sch-naam");
+    tekst(xL, y0 + 33, `→ ${kwh(afname)}`, "sch-waarde");
+    if (b.terug.length) tekst(xL, y0 + 48, `← ${kwh(terug)}`, "sch-waarde sch-terug");
+    if (metGas) {
+      teken(xR, y0, TEKENING.gas, "var(--en-gas)");
+      tekst(xR, y0 + 18, "Gas", "sch-naam");
+      tekst(xR, y0 + 33, m3(c.gas), "sch-waarde");
+    }
+    teken(xM, y0, TEKENING.huis + (metZon ? TEKENING.panelen : ""), "var(--en-net)");
+    tekst(xM, y0 - 78 * k, "Huis", "sch-naam");
+    tekst(xM, y0 - 78 * k + 16, kwh(huis), "sch-waarde");
+    // Fundering verdeeld naar herkomst: zon en net.
+    const breedHuis = 140 * k;
+    const zonBreed = Math.min(1, zelf / huis) * breedHuis;
+    delen.push(`<rect x="${f(xM - breedHuis / 2)}" y="${f(y0)}" width="${f(breedHuis)}" height="6" style="fill:var(--en-net)"/>`);
+    if (zonBreed > 0) delen.push(`<rect x="${f(xM - breedHuis / 2)}" y="${f(y0)}" width="${f(zonBreed)}" height="6" style="fill:var(--en-zon)"/>`);
     onder.forEach((o, i) => {
-      bol(xs[i], yBot, r, o.kleur, [[getalKwh(o.v), "bol-waarde"], ["kWh", "bol-naam"]]);
-      delen.push(`<text x="${f(xs[i])}" y="${f(yBot + r + 15)}" class="bol-label" text-anchor="middle">${esc(o.naam)}</text>`);
-      delen.push(`<text x="${f(xs[i])}" y="${f(yBot + r + 29)}" class="as" text-anchor="middle">${fmt(procent(o.v, huis))}%</text>`);
+      teken(xs[i], yIcoon, TEKENING[o.id], o.kleur);
+      tekst(xs[i], yTekst, o.naam, stap < 72 ? "sch-label krap" : "sch-label");
+      tekst(xs[i], yTekst + 15, kwh(o.v), "sch-waarde");
+      tekst(xs[i], yTekst + 29, `${fmt(procent(o.v, huis))}%`, "as as-m");
     });
     return `<section class="kaart">
       <h2>Waar ging de energie heen ${this._periodeNaam()}</h2>
       <div class="grafiek"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Energieverdeling: ${onder.map((o) => `${o.naam} ${kwh(o.v)}`).join(", ")}">${delen.join("")}</svg></div>
+      <p class="sub">Hoe dikker de lijn, hoe meer kWh. Bewegende streepjes: daar stroomt nu energie.${zonBreed > 0 ? " Onder het huis: geel is zon, blauw is net." : ""}</p>
     </section>`;
   }
 
@@ -1438,9 +1566,9 @@ class EnergiePanel extends HTMLElement {
     if (!b.gas.length) return `<section class="kaart">Er staat geen gasmeter in de energie-instellingen van Home Assistant.</section>`;
     const c = this._cijfers();
     const vandaag = this._cijfers("dag");
-    const uur = this._gasUur();
+    const uur = this._afgelopenUur("gas");
     const prijs = this._prijs(b.gasprijs, b.vasteGasprijs);
-    const vj = this._vorigJaar[this._periode]?.gas;
+    const vj = this._vorigJaar[`gas-${this._periode}`]?.totaal;
     const verschil = c?.gas !== null && c?.gas !== undefined && vj ? procent(c.gas - vj, vj) : null;
     const chip = verschil === null ? "" : `<span class="chip ${verschil <= 0 ? "goed" : "let-op"}">${verschil >= 0 ? "+" : "−"}${fmt(Math.abs(verschil))}%</span>`;
     const staven = this._staven(b.gas);
@@ -1465,12 +1593,13 @@ class EnergiePanel extends HTMLElement {
       </section>
       <section class="kaart">
         <h2>${{ dag: "Per uur", week: "Per dag", maand: "Per dag", jaar: "Per maand" }[this._periode]}</h2>
-        <div class="grafiek">${this._gasGrafiek(this._grafiekBreedte, staven)}</div>
+        <div class="grafiek">${this._volumeGrafiek(this._grafiekBreedte, staven)}</div>
       </section>
       ${this._optiesKaart()}`;
   }
 
-  _gasGrafiek(breedte, staven) {
+  // Staafdiagram van gas of water; `eenheid` L of m³.
+  _volumeGrafiek(breedte, staven, soort = "gas", eenheid = "m³") {
     if (!staven.length) return '<p class="sub">Laden…</p>';
     const W = Math.max(280, Math.round(breedte));
     const H = 180;
@@ -1490,12 +1619,112 @@ class EnergiePanel extends HTMLElement {
     staven.forEach((s, i) => {
       const x = m.l + i * kolom + (kolom - balk) / 2;
       const lopend = s.lopend;
-      if (s.v) delen.push(`<rect x="${x.toFixed(1)}" y="${y(s.v).toFixed(1)}" width="${balk.toFixed(1)}" height="${(y(0) - y(s.v)).toFixed(1)}" rx="2" class="balk-gas ${lopend ? "lopend" : ""}"/>`);
+      if (s.v) delen.push(`<rect x="${x.toFixed(1)}" y="${y(s.v).toFixed(1)}" width="${balk.toFixed(1)}" height="${(y(0) - y(s.v)).toFixed(1)}" rx="2" class="balk-${soort} ${lopend ? "lopend" : ""}"/>`);
       const label = this._vakLabel(s, i, n, W);
       if (label) delen.push(`<text x="${x + balk / 2}" y="${H - 6}" class="as as-m">${label}</text>`);
     });
-    delen.push(`<text x="${m.l - 5}" y="10" class="as as-l">m³</text>`);
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gasverbruik in m³">${delen.join("")}</svg>`;
+    delen.push(`<text x="${m.l - 5}" y="10" class="as as-l">${eenheid}</text>`);
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${soort === "gas" ? "Gasverbruik" : "Waterverbruik"} in ${eenheid}">${delen.join("")}</svg>`;
+  }
+
+  // -- Water ----------------------------------------------------------------
+
+  _waterGroot(waarde) {
+    const [n, eenheid = ""] = water(waarde).split(" ");
+    return `${n} <small>${eenheid || "m³"}</small>`;
+  }
+
+  // Dagen voor het gemiddelde: vanaf de eerste dag met gegevens.
+  _waterDagen() {
+    const vanaf = this._perioden[this._periode]?.waterVanaf ?? periodeBegin(this._periode);
+    return Math.max(1, Math.ceil((Date.now() - vanaf) / DAG));
+  }
+
+  // Verbruik van voor de meter (Opties, uit de jaarafrekening).
+  _waterHistorie() {
+    const dag = (tekst, erbij = 0) => {
+      const [j, m, d] = tekst.split("-").map(Number);
+      return new Date(j, m - 1, d + erbij).getTime();
+    };
+    return (this._data?.water_historie || []).map((p) => ({ van: dag(p.van), tot: dag(p.tot, 1), m3: p.m3 }));
+  }
+
+  // Gemiddelde per dag over alle ingevulde periodes.
+  _waterEerder() {
+    const h = this._waterHistorie();
+    if (!h.length) return null;
+    const dagen = som(h.map((p) => Math.round((p.tot - p.van) / DAG)));
+    return { perDag: som(h.map((p) => p.m3)) / dagen, van: h[0].van, tot: h[h.length - 1].tot - DAG / 2 };
+  }
+
+  // Zelfde maand of jaar vorig jaar, geschat door de afrekening gelijk over de
+  // dagen te verdelen. Alleen als die de hele periode dekt en de meter er nu
+  // vanaf het begin was; voor een dag of week zegt een gemiddelde te weinig.
+  _waterGeschat() {
+    if (!["maand", "jaar"].includes(this._periode)) return null;
+    const nuBegin = periodeBegin(this._periode);
+    const vanaf = this._perioden[this._periode]?.waterVanaf;
+    if (!vanaf || vanaf > nuBegin) return null;
+    const a = jaarTerug(nuBegin);
+    const z = jaarTerug(Date.now());
+    let gedekt = 0;
+    let totaal = 0;
+    for (const p of this._waterHistorie()) {
+      const deel = Math.max(0, Math.min(z, p.tot) - Math.max(a, p.van));
+      gedekt += deel;
+      totaal += (deel / (p.tot - p.van)) * p.m3;
+    }
+    return z > a && gedekt >= z - a - MIN ? totaal : null;
+  }
+
+  _waterTab() {
+    const b = this._bronnen;
+    const c = this._cijfers();
+    const vandaag = this._cijfers("dag");
+    const uur = this._afgelopenUur("water");
+    const stroomt = this._doorstroming();
+    const prijs = this._waterTarief() ?? this._prijs(b.waterprijs, b.vasteWaterprijs);
+    const weg = b.water.filter((id) => !id.includes(":")).some((id) => getal(this._st(id)?.state) === null);
+    const gemeten = this._vorigJaar[`water-${this._periode}`]?.totaal ?? null;
+    const vj = gemeten ?? this._waterGeschat();
+    const eerder = this._waterEerder();
+    const datum = (t) => this._tijd(t, { day: "numeric", month: "short", year: "numeric" });
+    const verschil = c && c.water !== null && vj ? procent(c.water - vj, vj) : null;
+    const chip = verschil === null ? "" : `<span class="chip ${verschil <= 0 ? "goed" : "let-op"}">${verschil >= 0 ? "+" : "−"}${fmt(Math.abs(verschil))}%</span>`;
+    const staven = this._staven(b.water);
+    const inLiters = Math.max(0, ...staven.map((s) => s.v || 0)) < 1;
+    const grafiek = c && c.water === null
+      ? '<p class="sub">Nog geen gegevens in deze periode.</p>'
+      : this._volumeGrafiek(this._grafiekBreedte, inLiters ? staven.map((s) => ({ ...s, v: s.v === null ? null : s.v * 1000 })) : staven, "water", inLiters ? "L" : "m³");
+    const dagen = this._waterDagen();
+    const metKosten = this._heeftWaterkosten();
+    return `
+      ${weg ? '<section class="kaart waarschuwing">De watermeter geeft nu geen stand door. Een HomeWizard-watermeter werkt in Home Assistant alleen met voeding via USB-C, niet op batterijen.</section>' : ""}
+      <section class="kaart held-net">
+        <div>
+          <div class="label"><span class="live"></span>Water vandaag</div>
+          <div class="groot">${this._waterGroot(vandaag?.water ?? null)}</div>
+          <div class="sub">${!vandaag || vandaag.kostWater === null ? "" : euro(vandaag.kostWater)}</div>
+        </div>
+        <div class="rechts">
+          ${this._extern("water_doorstroming") ? `<div class="sub">nu ${stroomt === null ? "–" : `${fmt(stroomt, 1)} L/min`}</div>` : ""}
+          <div class="sub">afgelopen uur ${uur === null || weg ? "–" : water(uur)}</div>
+          ${prijs === null ? "" : `<div class="sub">tarief € ${fmt(prijs, 3)}/m³</div>`}
+        </div>
+      </section>
+      ${this._segment()}
+      <section class="raster">
+        ${this._tegel(`Water ${this._periodeNaam()}`, water(c?.water), vj ? `vorig jaar t/m vandaag ${gemeten === null ? "ongeveer " : ""}${water(vj)} ${chip}` : "", "var(--en-water)")}
+        ${metKosten ? this._tegel("Kosten", euro(c?.kostWater), this._periode === "dag" || !c?.kostWater ? "" : `${euro(c.kostWater / dagen)} per dag`) : ""}
+        ${this._periode === "dag" ? "" : this._tegel("Gemiddeld per dag", !c || c.water === null ? "–" : water(c.water / dagen), !c || c.water === null ? "" : `${dagen} ${dagen === 1 ? "dag" : "dagen"}`)}
+        ${eerder ? this._tegel("Eerder gemiddeld per dag", water(eerder.perDag), `${datum(eerder.van)} t/m ${datum(eerder.tot)}`) : ""}
+      </section>
+      <section class="kaart">
+        <h2>${{ dag: "Per uur", week: "Per dag", maand: "Per dag", jaar: "Per maand" }[this._periode]}</h2>
+        <div class="grafiek">${grafiek}</div>
+      </section>
+      ${!metKosten && this._hass?.user?.is_admin ? '<section class="kaart"><p class="sub">Vul bij Opties het watertarief per m³ in om ook de kosten te zien.</p></section>' : ""}
+      ${this._optiesKaart()}`;
   }
 
   // -- Kosten ---------------------------------------------------------------
@@ -1503,7 +1732,7 @@ class EnergiePanel extends HTMLElement {
   _kostenTab() {
     const b = this._bronnen;
     const segment = this._segment();
-    if (!b.kostAfname.length && !b.vergoeding.length && !b.kostGas.length) {
+    if (!b.kostAfname.length && !b.vergoeding.length && !b.kostGas.length && !this._heeftWaterkosten()) {
       return `${segment}<section class="kaart">Home Assistant houdt voor deze meters geen kosten bij. Stel in de energie-instellingen een prijs in bij stroom en gas. ${this._hass?.user?.is_admin ? '<div class="knoppen"><button class="knop" data-actie="instellingen">Energie-instellingen</button></div>' : ""}</section>`;
     }
     const c = this._cijfers();
@@ -1512,17 +1741,18 @@ class EnergiePanel extends HTMLElement {
     const perDag = this._periode !== "dag" && c.kosten !== null;
     const prijsPer = (kosten, hoeveelheid, eenheid) =>
       kosten === null || !hoeveelheid ? "" : `gemiddeld € ${fmt(kosten / hoeveelheid, 3)}/${eenheid}`;
-    const deel = (w) => procent(Math.max(0, w ?? 0), Math.max(0, c.kostAfname ?? 0) + Math.max(0, c.kostGas ?? 0));
+    const deel = (w) => procent(Math.max(0, w ?? 0), Math.max(0, c.kostAfname ?? 0) + Math.max(0, c.kostGas ?? 0) + Math.max(0, c.kostWater ?? 0));
     const vak = VAK[this._periode];
     const afname = this._staven(b.kostAfname);
     const vergoeding = this._staven(b.vergoeding);
     const gas = this._staven(b.kostGas);
-    const lengte = Math.max(afname.length, vergoeding.length, gas.length);
+    const waterStaven = this._waterKostenStaven();
+    const lengte = Math.max(afname.length, vergoeding.length, gas.length, waterStaven.length);
     const vakken = [];
     for (let i = 0; i < lengte; i++) {
-      const s = afname[i] || vergoeding[i] || gas[i];
-      const a = afname[i]?.v ?? null, v = vergoeding[i]?.v ?? null, g = gas[i]?.v ?? null;
-      vakken.push({ ...s, afname: a || 0, vergoeding: v || 0, gas: g || 0, totaal: a === null && v === null && g === null ? null : (a || 0) - (v || 0) + (g || 0) });
+      const s = afname[i] || vergoeding[i] || gas[i] || waterStaven[i];
+      const a = afname[i]?.v ?? null, v = vergoeding[i]?.v ?? null, g = gas[i]?.v ?? null, w = waterStaven[i]?.v ?? null;
+      vakken.push({ ...s, afname: a || 0, vergoeding: v || 0, gas: g || 0, water: w || 0, totaal: a === null && v === null && g === null && w === null ? null : (a || 0) - (v || 0) + (g || 0) + (w || 0) });
     }
     const gevuld = vakken.filter((s) => s.totaal !== null && !s.toekomst);
     const afgerond = gevuld.filter((s) => !s.lopend);
@@ -1539,14 +1769,15 @@ class EnergiePanel extends HTMLElement {
         <div class="label">Kosten ${this._periodeNaam()}</div>
         <div class="groot">${c.kosten === null ? "–" : euro(c.kosten)}</div>
         ${perDag ? `<div class="sub">gemiddeld ${euro(c.kosten / dagen)} per dag over ${dagen} ${dagen === 1 ? "dag" : "dagen"}</div>` : ""}
-        ${c.kostAfname || c.kostGas ? `<div class="splits"><span style="width:${deel(c.kostAfname)}%;background:var(--en-net)"></span><span style="width:${deel(c.kostGas)}%;background:var(--en-gas)"></span></div>
-        <div class="legenda"><span><i style="background:var(--en-net)"></i>stroom ${fmt(deel(c.kostAfname))}%</span><span><i style="background:var(--en-gas)"></i>gas ${fmt(deel(c.kostGas))}%</span></div>` : ""}
+        ${c.kostAfname || c.kostGas || c.kostWater ? `<div class="splits"><span style="width:${deel(c.kostAfname)}%;background:var(--en-net)"></span><span style="width:${deel(c.kostGas)}%;background:var(--en-gas)"></span>${c.kostWater ? `<span style="width:${deel(c.kostWater)}%;background:var(--en-water)"></span>` : ""}</div>
+        <div class="legenda"><span><i style="background:var(--en-net)"></i>stroom ${fmt(deel(c.kostAfname))}%</span><span><i style="background:var(--en-gas)"></i>gas ${fmt(deel(c.kostGas))}%</span>${c.kostWater === null ? "" : `<span><i style="background:var(--en-water)"></i>water ${fmt(deel(c.kostWater))}%</span>`}</div>` : ""}
       </section>
       <section class="raster">
         ${b.kostAfname.length ? this._tegel("Stroom afname", euro(c.kostAfname), `${kwh(c.afname)}<br>${prijsPer(c.kostAfname, c.afname, "kWh")}`, "var(--en-net)") : ""}
         ${b.vergoeding.length ? this._tegel("Teruglevering", c.vergoeding === null ? "–" : euro(-c.vergoeding), `${kwh(c.terug)}<br>${prijsPer(c.vergoeding, c.terug, "kWh")}`, "var(--en-terug)") : ""}
         ${b.kostAfname.length && b.vergoeding.length ? this._tegel("Stroom netto", euro(c.kostStroom), perDag ? `${euro(c.kostStroom / dagen)} per dag` : "") : ""}
         ${b.kostGas.length ? this._tegel("Gas", euro(c.kostGas), `${m3(c.gas)}<br>${prijsPer(c.kostGas, c.gas, "m³")}`, "var(--en-gas)") : ""}
+        ${this._heeftWaterkosten() ? this._tegel("Water", euro(c.kostWater), `${water(c.water)}<br>${prijsPer(c.kostWater, c.water, "m³")}`, "var(--en-water)") : ""}
       </section>
       <section class="kaart">
         <h2>${{ dag: "Per uur", week: "Per dag", maand: "Per dag", jaar: "Per maand" }[this._periode]}</h2>
@@ -1554,6 +1785,7 @@ class EnergiePanel extends HTMLElement {
         <div class="legenda">
           ${b.kostAfname.length ? '<span><i style="background:var(--en-net)"></i>stroom</span>' : ""}
           ${b.kostGas.length ? '<span><i style="background:var(--en-gas)"></i>gas</span>' : ""}
+          ${waterStaven.length ? '<span><i style="background:var(--en-water)"></i>water</span>' : ""}
           ${b.vergoeding.length ? '<span><i style="background:var(--en-terug)"></i>teruglevering</span>' : ""}
         </div>
         ${afgerond.length > 1 && duurst.totaal !== goedkoopst.totaal ? `<div class="kosten-rijen">
@@ -1564,7 +1796,7 @@ class EnergiePanel extends HTMLElement {
       ${this._optiesKaart()}`;
   }
 
-  // Stroom en gas gestapeld omhoog, de terugleververgoeding omlaag, in euro.
+  // Stroom, gas en water gestapeld omhoog, de terugleververgoeding omlaag, in euro.
   _kostenGrafiek(breedte, vakken) {
     if (!vakken.length) return '<p class="sub">Laden…</p>';
     const W = Math.max(280, Math.round(breedte));
@@ -1573,7 +1805,7 @@ class EnergiePanel extends HTMLElement {
     const n = vakken.length;
     const kolom = (W - m.l - m.r) / n;
     const balk = Math.max(2, kolom * 0.7);
-    const hi = Math.max(0.05, ...vakken.map((s) => s.afname + s.gas));
+    const hi = Math.max(0.05, ...vakken.map((s) => s.afname + s.gas + s.water));
     const lo = -Math.max(0, ...vakken.map((s) => s.vergoeding));
     const stap = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((s) => (hi - lo) / s <= 5) || 2000;
     const boven = Math.ceil(hi / stap) * stap;
@@ -1590,6 +1822,7 @@ class EnergiePanel extends HTMLElement {
       const x = m.l + i * kolom + (kolom - balk) / 2;
       delen.push(rect(x, y(s.afname), y(0), "var(--en-net)", s.lopend));
       delen.push(rect(x, y(s.afname + s.gas), y(s.afname), "var(--en-gas)", s.lopend));
+      delen.push(rect(x, y(s.afname + s.gas + s.water), y(s.afname + s.gas), "var(--en-water)", s.lopend));
       delen.push(rect(x, y(0), y(-s.vergoeding), "var(--en-terug)", s.lopend));
       const label = this._vakLabel(s, i, n, W);
       if (label) delen.push(`<text x="${x + balk / 2}" y="${H - 6}" class="as as-m">${label}</text>`);
@@ -1605,7 +1838,7 @@ class EnergiePanel extends HTMLElement {
         <button class="knop licht" data-actie="instellingen">Energie-instellingen</button>
         <button class="knop licht" data-actie="opties">Opties</button>
       </div>
-      <p class="sub">Meters, apparaten en prijzen komen uit de energie-instellingen van Home Assistant. De totalen lopen live mee met de meters; de lichtere staaf is het lopende uur, de lopende dag of maand. Per apparaat is per vijf minuten (ouder dan de bewaartermijn: per uur) bepaald welk deel uit zon kwam: naar rato van de zon in het huisverbruik, voor de laadpaal volgens de Laadplanner.</p>
+      <p class="sub">Meters, apparaten en prijzen komen uit de energie-instellingen van Home Assistant${this._bronnen.waterKeuze || this._waterTarief() !== null ? "; de watermeter en het watertarief stel je in bij Opties" : ""}. De totalen lopen live mee met de meters; de lichtere staaf is het lopende uur, de lopende dag of maand. Per apparaat is per vijf minuten (ouder dan de bewaartermijn: per uur) bepaald welk deel uit zon kwam: naar rato van de zon in het huisverbruik, voor de laadpaal volgens de Laadplanner.</p>
     </section>`;
   }
 }
@@ -1618,6 +1851,7 @@ const CSS = `
     --en-afname: #f57c00;
     --en-huis: #7e57c2;
     --en-gas: #e5732f;
+    --en-water: #00acc1;
     --en-prijs-goedkoop: var(--success-color, #2fb46e);
     --en-prijs-midden: var(--warning-color, #f2a20c);
     --en-prijs-duur: var(--error-color, #db4437);
@@ -1653,6 +1887,7 @@ const CSS = `
     background: var(--primary-background-color);
     border-bottom: 1px solid var(--en-rand);
   }
+  .tabs.vijf { grid-template-columns: repeat(5, 1fr); }
   .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .tabs button {
     min-height: 40px; border-radius: 20px; border: 1px solid var(--en-rand);
@@ -1769,12 +2004,24 @@ const CSS = `
   .raster-lijn { stroke: var(--en-rand); stroke-width: 1; }
   .nul-lijn { stroke: var(--secondary-text-color); stroke-width: 1; opacity: .6; }
   .nu-lijn { stroke: var(--secondary-text-color); stroke-width: 1; stroke-dasharray: 2 3; }
-  .bol { fill: var(--en-kaart); stroke-width: 2.5; }
-  .bol-ring { fill: none; stroke-width: 2.5; }
-  .bol-lijn { fill: none; stroke-width: 1.5; opacity: .55; }
-  .bol-naam { font-size: 10px; fill: var(--secondary-text-color); }
-  .bol-waarde { font-size: 13px; font-weight: 500; fill: var(--primary-text-color); }
-  .bol-label { font-size: 12px; fill: var(--primary-text-color); }
+  .stroom, .stroomt, .stil { fill: none; }
+  .stroom.leeg { stroke-dasharray: 4 4; opacity: .6; }
+  .stroomt { stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 4 12; animation: stroom 1.2s linear infinite; }
+  @keyframes stroom { to { stroke-dashoffset: -16; } }
+  @media (prefers-reduced-motion: reduce) { .stroomt { animation: none; } }
+  .t-lijn { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .t-vlak { fill: currentColor; fill-opacity: .14; stroke: currentColor; stroke-width: 2.2; }
+  .t-vol { fill: currentColor; }
+  .t-zon { fill: var(--en-zon); stroke: var(--en-zon); stroke-width: 3; stroke-linecap: round; }
+  .t-hout { fill: #8d6e63; }
+  .t-muur { fill: currentColor; fill-opacity: .14; stroke: currentColor; stroke-width: 2; }
+  .t-raam { fill: var(--en-zon); fill-opacity: .75; }
+  .t-paneel { fill: #1f4e79; stroke: #9cc3e6; stroke-width: 1; }
+  .sch-naam { font-size: 12px; fill: var(--secondary-text-color); }
+  .sch-waarde { font-size: 13px; font-weight: 500; fill: var(--primary-text-color); }
+  .sch-waarde.sch-terug { fill: var(--en-terug); }
+  .sch-label { font-size: 12px; fill: var(--primary-text-color); }
+  .sch-label.krap { font-size: 10.5px; }
   .as { font-size: 11px; fill: var(--secondary-text-color); }
   .as-l { text-anchor: end; }
   .as-m { text-anchor: middle; }
@@ -1792,6 +2039,7 @@ const CSS = `
   .balk-net { fill: var(--en-net); }
   .balk-terug { fill: var(--en-terug); }
   .balk-gas { fill: var(--en-gas); }
+  .balk-water { fill: var(--en-water); }
   .lopend { opacity: .6; }
   .legenda { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12px; color: var(--secondary-text-color); }
   .legenda i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; }

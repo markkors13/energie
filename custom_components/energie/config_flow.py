@@ -16,12 +16,16 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, selector
 
 from .const import (
+    APPARAATKLASSEN,
     CONF_HOOFDZEKERING,
+    CONF_WATER_HISTORIE,
+    CONF_WATER_TARIEF,
     DOMAIN,
     ENTITEIT_VELDEN,
     STANDAARD_ENTITEITEN,
     STANDAARD_HOOFDZEKERING,
 )
+from .opties import bewaar, water_historie
 
 ROLLEN = {rol for rol, _, _ in ENTITEIT_VELDEN}
 
@@ -39,9 +43,10 @@ def _entiteit_velden() -> dict[Any, Any]:
     velden: dict[Any, Any] = {}
     for rol, domeinen, verplicht in ENTITEIT_VELDEN:
         sleutel = vol.Required if verplicht else vol.Optional
-        velden[sleutel(rol)] = selector.EntitySelector(
-            selector.EntitySelectorConfig(domain=domeinen)
-        )
+        filter_ = selector.EntitySelectorConfig(domain=domeinen)
+        if klasse := APPARAATKLASSEN.get(rol):
+            filter_["device_class"] = klasse
+        velden[sleutel(rol)] = selector.EntitySelector(filter_)
     return velden
 
 
@@ -91,19 +96,21 @@ class EnergieConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class EnergieOptionsFlow(OptionsFlowWithReload):
-    """Hoofdzekering en de momentwaarden."""
+    """Hoofdzekering, de gekoppelde sensoren en het watertarief."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         fouten: dict[str, str] = {}
         if user_input is not None:
             fouten = _controleer(self.hass, user_input)
+            try:
+                water_historie(user_input.get(CONF_WATER_HISTORIE))
+            except ValueError:
+                fouten[CONF_WATER_HISTORIE] = "historie_ongeldig"
             if not fouten:
                 self.hass.config_entries.async_update_entry(
                     self.config_entry, data=_schoon(user_input)
                 )
-                return self.async_create_entry(
-                    data={CONF_HOOFDZEKERING: int(user_input[CONF_HOOFDZEKERING])}
-                )
+                return self.async_create_entry(data=bewaar(user_input))
         schema = vol.Schema(
             {
                 vol.Required(
@@ -116,12 +123,22 @@ class EnergieOptionsFlow(OptionsFlowWithReload):
                     )
                 ),
                 **_entiteit_velden(),
+                # Zonder default, zodat het tarief ook weer leeg te maken is.
+                vol.Optional(CONF_WATER_TARIEF): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=50, step="any", unit_of_measurement="€/m³",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Optional(CONF_WATER_HISTORIE): selector.TextSelector(
+                    selector.TextSelectorConfig(multiline=True)
+                ),
             }
         )
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                schema, user_input or dict(self.config_entry.data)
+                schema, user_input or {**self.config_entry.data, **self.config_entry.options}
             ),
             errors=fouten,
         )

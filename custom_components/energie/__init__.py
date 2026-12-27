@@ -1,4 +1,4 @@
-"""Energie: stroom en gas bijna realtime, als alternatief voor het energiedashboard.
+"""Energie: stroom, gas en water bijna realtime, als alternatief voor het energiedashboard.
 
 Alleen een paneel: bronnen, apparaten en prijzen komen uit de
 energie-instellingen van Home Assistant; de integratie zelf schrijft niets.
@@ -26,6 +26,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_HOOFDZEKERING,
+    CONF_WATER_HISTORIE,
     DOMAIN,
     PANEEL_COMPONENT,
     PANEEL_STATISCH,
@@ -34,6 +35,7 @@ from .const import (
     STANDAARD_HOOFDZEKERING,
 )
 from .herkomst import tel_op, verdeel
+from .opties import water_historie, water_tarief
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -65,6 +67,9 @@ def paneel_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     return {
         "entiteiten": entiteiten,
         "hoofdzekering_a": entry.options.get(CONF_HOOFDZEKERING, STANDAARD_HOOFDZEKERING),
+        "water_tarief": water_tarief(dict(entry.options)),
+        # Bij het opslaan gecontroleerd, zie config_flow.
+        "water_historie": water_historie(entry.options.get(CONF_WATER_HISTORIE)),
     }
 
 
