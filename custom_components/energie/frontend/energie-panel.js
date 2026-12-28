@@ -11,6 +11,9 @@
  * standaard energiedashboard.
  */
 
+// Zelfde ?v= als dit bestand, zodat een update ook de achtergrond ververst.
+const ACHTERGROND = import(`./achtergrond.js${new URL(import.meta.url).search}`);
+
 const TABS = [
   ["overzicht", "Overzicht"],
   ["stroom", "Stroom"],
@@ -207,6 +210,7 @@ class EnergiePanel extends HTMLElement {
   set hass(hass) {
     const eerste = !this._hass;
     this._hass = hass;
+    this._achtergrond?.zetDonker(Boolean(hass.themes?.darkMode));
     if (this._menu) this._menu.hass = hass;
     if (eerste) {
       this._bouw();
@@ -274,6 +278,10 @@ class EnergiePanel extends HTMLElement {
     this._main = root.querySelector("main");
     this._scroll = root.querySelector(".scroll");
     this._tabs = root.querySelector(".tabs");
+    ACHTERGROND.then(({ Achtergrond }) => {
+      this._achtergrond = new Achtergrond(this);
+      this._achtergrond.zetDonker(Boolean(this._hass.themes?.darkMode));
+    }).catch((fout) => console.warn("Achtergrond niet geladen", fout));
     if (customElements.get("ha-menu-button")) {
       this._menu = document.createElement("ha-menu-button");
       this._menu.hass = this._hass;
