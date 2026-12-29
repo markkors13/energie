@@ -1862,7 +1862,8 @@ const CSS = `
     --en-prijs-duur: var(--error-color, #db4437);
     --en-groen: var(--success-color, #2fb46e);
     /* Donkerder groen: witte tekst erop haalt een contrast van 4,5:1. */
-    --en-groen-vol: color-mix(in srgb, var(--en-groen) 78%, #000);
+    --en-groen-vol: var(--paneel-knop-kleur, color-mix(in srgb, var(--en-groen) 78%, #000));
+    --en-op-groen: var(--paneel-knop-tekst, #fff);
     --en-link: color-mix(in srgb, var(--primary-color) 60%, var(--primary-text-color));
     --en-rand: var(--divider-color, rgba(127,127,127,.25));
     --en-kaart: var(--card-background-color, var(--ha-card-background, #fff));
@@ -1904,7 +1905,7 @@ const CSS = `
     background: var(--en-kaart); color: var(--primary-text-color);
     font: inherit; font-size: 14px; cursor: pointer; padding: 0 6px;
   }
-  .tabs button.actief { background: var(--en-groen-vol); border-color: var(--en-groen-vol); color: #fff; font-weight: 500; }
+  .tabs button.actief { background: var(--en-groen-vol); border-color: var(--en-groen-vol); color: var(--en-op-groen); font-weight: 500; }
   main {
     max-width: 960px; margin: 0 auto;
     padding: 12px 12px calc(24px + env(safe-area-inset-bottom));
@@ -1982,7 +1983,7 @@ const CSS = `
   .knop, .segment button, .link, .link-knop { -webkit-tap-highlight-color: transparent; }
   .knop {
     min-height: 40px; padding: 0 16px; border-radius: 20px; border: none;
-    background: var(--en-groen-vol); color: #fff; font: inherit; font-weight: 500; cursor: pointer;
+    background: var(--en-groen-vol); color: var(--en-op-groen); font: inherit; font-weight: 500; cursor: pointer;
   }
   .knop.licht { background: transparent; color: color-mix(in srgb, var(--en-groen) 60%, var(--primary-text-color)); border: 1px solid var(--en-groen); }
   .knoppen { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -1992,7 +1993,7 @@ const CSS = `
   .segment { display: grid; border: 1px solid var(--en-rand); border-radius: 22px; overflow: hidden; }
   .segment.vier { grid-template-columns: repeat(4, 1fr); background: var(--en-kaart); }
   .segment button { min-height: 38px; border: none; background: transparent; color: var(--primary-text-color); font: inherit; font-size: 14px; cursor: pointer; padding: 0 4px; }
-  .segment button.actief { background: var(--en-groen-vol); color: #fff; }
+  .segment button.actief { background: var(--en-groen-vol); color: var(--en-op-groen); }
 
   .grafiek { width: 100%; overflow: hidden; }
   .grafiek:has(.tipvak) { overflow: visible; }
