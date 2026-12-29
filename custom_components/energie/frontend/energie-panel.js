@@ -11,9 +11,6 @@
  * standaard energiedashboard.
  */
 
-// Zelfde ?v= als dit bestand, zodat een update ook de achtergrond ververst.
-const ACHTERGROND = import(`./achtergrond.js${new URL(import.meta.url).search}`);
-
 const TABS = [
   ["overzicht", "Overzicht"],
   ["stroom", "Stroom"],
@@ -49,7 +46,9 @@ const getal = (waarde) => {
 const fmt = (waarde, decimalen = 0) => {
   const n = getal(waarde);
   if (n === null) return "–";
-  return n.toLocaleString("nl-NL", { minimumFractionDigits: decimalen, maximumFractionDigits: decimalen });
+  const tekst = n.toLocaleString("nl-NL", { minimumFractionDigits: decimalen, maximumFractionDigits: decimalen });
+  // Afgerond op nul: geen minteken ("-0,0").
+  return /^-[0,]+$/.test(tekst) ? tekst.slice(1) : tekst;
 };
 const kw = (w, decimalen = 2) => (getal(w) === null ? "–" : `${fmt(w / 1000, decimalen)} kW`);
 const kwh = (waarde) => (getal(waarde) === null ? "–" : `${fmt(waarde, Math.abs(waarde) < 10 ? 2 : Math.abs(waarde) < 100 ? 1 : 0)} kWh`);
@@ -210,7 +209,6 @@ class EnergiePanel extends HTMLElement {
   set hass(hass) {
     const eerste = !this._hass;
     this._hass = hass;
-    this._achtergrond?.zetDonker(Boolean(hass.themes?.darkMode));
     if (this._menu) this._menu.hass = hass;
     if (eerste) {
       this._bouw();
@@ -278,10 +276,6 @@ class EnergiePanel extends HTMLElement {
     this._main = root.querySelector("main");
     this._scroll = root.querySelector(".scroll");
     this._tabs = root.querySelector(".tabs");
-    ACHTERGROND.then(({ Achtergrond }) => {
-      this._achtergrond = new Achtergrond(this);
-      this._achtergrond.zetDonker(Boolean(this._hass.themes?.darkMode));
-    }).catch((fout) => console.warn("Achtergrond niet geladen", fout));
     if (customElements.get("ha-menu-button")) {
       this._menu = document.createElement("ha-menu-button");
       this._menu.hass = this._hass;
@@ -290,6 +284,8 @@ class EnergiePanel extends HTMLElement {
       root.querySelector(".menu").appendChild(this._menu);
     }
     root.addEventListener("click", (ev) => this._klik(ev));
+    // Zonder luisteraar op touchstart toont Safari (iOS) geen :active.
+    root.addEventListener("touchstart", () => {}, { passive: true });
     root.addEventListener("pointermove", (ev) => this._tip(ev));
     root.addEventListener("pointerdown", (ev) => this._tip(ev));
     root.addEventListener("pointerout", (ev) => {
@@ -1469,6 +1465,7 @@ class EnergiePanel extends HTMLElement {
       delen.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" class="${Math.abs(v) < 1e-9 ? "nul-lijn" : "raster-lijn"}"/>`);
       delen.push(`<text x="${m.l - 5}" y="${y(v) + 4}" class="as as-l">${fmt(v, 2)}</text>`);
     }
+    delen.push(`<text x="${m.l - 5}" y="${m.t - 10}" class="as as-l">€/kWh</text>`);
     // Staven groeien vanaf 0, of vanaf de rand van de as als 0 erbuiten valt.
     const basis = Math.min(boven, Math.max(onder, 0));
     let huidig = null;
@@ -1621,7 +1618,7 @@ class EnergiePanel extends HTMLElement {
     const y = (v) => m.t + (1 - v / boven) * (H - m.t - m.b);
     const delen = [];
     for (let v = 0; v <= boven + 1e-9; v += stap) {
-      delen.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" class="raster-lijn"/>`);
+      delen.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" class="${v === 0 ? "nul-lijn" : "raster-lijn"}"/>`);
       delen.push(`<text x="${m.l - 5}" y="${y(v) + 4}" class="as as-l">${fmt(v, stap < 1 ? (stap < 0.1 ? 2 : 1) : 0)}</text>`);
     }
     staven.forEach((s, i) => {
@@ -1864,6 +1861,9 @@ const CSS = `
     --en-prijs-midden: var(--warning-color, #f2a20c);
     --en-prijs-duur: var(--error-color, #db4437);
     --en-groen: var(--success-color, #2fb46e);
+    /* Donkerder groen: witte tekst erop haalt een contrast van 4,5:1. */
+    --en-groen-vol: color-mix(in srgb, var(--en-groen) 78%, #000);
+    --en-link: color-mix(in srgb, var(--primary-color) 60%, var(--primary-text-color));
     --en-rand: var(--divider-color, rgba(127,127,127,.25));
     --en-kaart: var(--card-background-color, var(--ha-card-background, #fff));
     display: flex;
@@ -1876,8 +1876,10 @@ const CSS = `
     color: var(--primary-text-color);
     font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, sans-serif);
     -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
   }
   * { box-sizing: border-box; }
+  button:active:not(:disabled) { opacity: .6; }
   .kop {
     flex: none;
     display: flex; align-items: center; gap: 4px;
@@ -1902,7 +1904,7 @@ const CSS = `
     background: var(--en-kaart); color: var(--primary-text-color);
     font: inherit; font-size: 14px; cursor: pointer; padding: 0 6px;
   }
-  .tabs button.actief { background: var(--en-groen); border-color: var(--en-groen); color: #fff; font-weight: 500; }
+  .tabs button.actief { background: var(--en-groen-vol); border-color: var(--en-groen-vol); color: #fff; font-weight: 500; }
   main {
     max-width: 960px; margin: 0 auto;
     padding: 12px 12px calc(24px + env(safe-area-inset-bottom));
@@ -1930,8 +1932,8 @@ const CSS = `
     display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 10px;
     background: color-mix(in srgb, var(--secondary-text-color) 15%, transparent); color: var(--secondary-text-color);
   }
-  .chip.goed { background: color-mix(in srgb, var(--en-groen) 18%, transparent); color: var(--en-groen); }
-  .chip.let-op { background: color-mix(in srgb, var(--en-gas) 20%, transparent); color: var(--en-gas); }
+  .chip.goed { background: color-mix(in srgb, var(--en-groen) 18%, transparent); color: color-mix(in srgb, var(--en-groen) 60%, var(--primary-text-color)); }
+  .chip.let-op { background: color-mix(in srgb, var(--en-gas) 20%, transparent); color: color-mix(in srgb, var(--en-gas) 60%, var(--primary-text-color)); }
   .stip { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
   .live { width: 8px; height: 8px; border-radius: 50%; background: var(--en-groen); display: inline-block; animation: puls 2s ease-in-out infinite; }
   @keyframes puls { 50% { opacity: .3; } }
@@ -1980,17 +1982,17 @@ const CSS = `
   .knop, .segment button, .link, .link-knop { -webkit-tap-highlight-color: transparent; }
   .knop {
     min-height: 40px; padding: 0 16px; border-radius: 20px; border: none;
-    background: var(--en-groen); color: #fff; font: inherit; font-weight: 500; cursor: pointer;
+    background: var(--en-groen-vol); color: #fff; font: inherit; font-weight: 500; cursor: pointer;
   }
-  .knop.licht { background: transparent; color: var(--en-groen); border: 1px solid var(--en-groen); }
+  .knop.licht { background: transparent; color: color-mix(in srgb, var(--en-groen) 60%, var(--primary-text-color)); border: 1px solid var(--en-groen); }
   .knoppen { display: flex; gap: 8px; flex-wrap: wrap; }
-  .link { background: none; border: none; color: var(--primary-color); font: inherit; text-decoration: underline; cursor: pointer; }
-  .link-knop { background: none; border: none; color: var(--primary-color); font: inherit; font-size: 14px; cursor: pointer; padding: 6px 0 6px 8px; }
+  .link { background: none; border: none; color: var(--en-link); font: inherit; text-decoration: underline; cursor: pointer; }
+  .link-knop { background: none; border: none; color: var(--en-link); font: inherit; font-size: 14px; cursor: pointer; padding: 6px 0 6px 8px; }
 
   .segment { display: grid; border: 1px solid var(--en-rand); border-radius: 22px; overflow: hidden; }
   .segment.vier { grid-template-columns: repeat(4, 1fr); background: var(--en-kaart); }
   .segment button { min-height: 38px; border: none; background: transparent; color: var(--primary-text-color); font: inherit; font-size: 14px; cursor: pointer; padding: 0 4px; }
-  .segment button.actief { background: var(--en-groen); color: #fff; }
+  .segment button.actief { background: var(--en-groen-vol); color: #fff; }
 
   .grafiek { width: 100%; overflow: hidden; }
   .grafiek:has(.tipvak) { overflow: visible; }
