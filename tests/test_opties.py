@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.energie.configuratie import water_uit_configuratie
 from custom_components.energie.const import APPARAATKLASSEN, ENTITEIT_VELDEN, STANDAARD_ENTITEITEN
 from custom_components.energie.opties import bewaar, water_historie, water_tarief
 
@@ -23,6 +24,22 @@ def test_tarief_wordt_bewaard():
     opties = bewaar({"hoofdzekering_a": 25, "water_tarief": 1.485, "net_vermogen": "sensor.p1"})
     assert opties == {"hoofdzekering_a": 25, "water_tarief": 1.485}
     assert water_tarief(opties) == 1.485
+
+
+def test_verborgen_tarief_blijft_bewaard():
+    huidig = {"hoofdzekering_a": 25, "water_tarief": 1.981, "water_historie": "oud"}
+    assert bewaar({"hoofdzekering_a": 35}, huidig) == {"hoofdzekering_a": 35, "water_tarief": 1.981}
+    assert bewaar({"hoofdzekering_a": 35}) == {"hoofdzekering_a": 35}
+
+
+def test_tariefveld_alleen_verborgen_als_configuratie_het_bepaalt():
+    def gegevens(water):
+        return {"versie": 1, "tarieven": {"stroom": [], "teruglevering": [], "gas": [], "water": water}, "maandbedragen": {}}
+
+    assert water_uit_configuratie(gegevens([{"vanaf": None, "wijze": "vast", "prijs": 1.9, "vast_jaar": None}]))
+    assert not water_uit_configuratie(gegevens([]))
+    assert not water_uit_configuratie(None)
+    assert not water_uit_configuratie({"versie": 99})
 
 
 def test_tarief_nul_is_ingevuld():

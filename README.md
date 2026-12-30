@@ -58,7 +58,8 @@ Bij Opties (Settings → Devices & services → Energie → Configure, of de kno
   waterbron uit de energie-instellingen, als die er is.
 - **Watermeter: doorstroming** (L/min): optioneel, voor de waarde "nu".
 - **Watertarief** (€/m³): de prijs per m³ inclusief belastingen, zonder
-  vastrecht. Leeg: de kosten die Home Assistant voor de waterbron bijhoudt, of
+  vastrecht. Staat het watertarief in Configuratie, dan geldt dat en is dit veld
+  verborgen. Leeg: de kosten die Home Assistant voor de waterbron bijhoudt, of
   geen kosten.
 - **Eerder waterverbruik**: verbruik van voor de meter, bijvoorbeeld van de
   jaarafrekening. Eén periode per regel: `01-01-2024 31-12-2024 100`

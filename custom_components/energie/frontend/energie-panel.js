@@ -55,7 +55,7 @@ const kwh = (waarde) => (getal(waarde) === null ? "–" : `${fmt(waarde, Math.ab
 const m3 = (waarde) => (getal(waarde) === null ? "–" : `${fmt(waarde, Math.abs(waarde) < 10 ? 2 : Math.abs(waarde) < 100 ? 1 : 0)} m³`);
 // Water: onder 1 m³ in liters.
 const water = (waarde) => (getal(waarde) === null ? "–" : Math.abs(waarde) < 0.9995 ? `${fmt(waarde * 1000)} L` : m3(waarde));
-const euro = (waarde) => (getal(waarde) === null ? "–" : `${waarde < 0 ? "−" : ""}€ ${fmt(Math.abs(waarde), 2)}`);
+const euro = (waarde) => (getal(waarde) === null ? "–" : `${Math.round(waarde * 100) < 0 ? "−" : ""}€ ${fmt(Math.abs(waarde), 2)}`);
 const procent = (deel, geheel) => (getal(deel) === null || !geheel ? null : (deel / geheel) * 100);
 // Lokale middernacht van een ISO-datum.
 const isoDag = (tekst) => {
@@ -1434,7 +1434,19 @@ class EnergiePanel extends HTMLElement {
     }
     delen.push(`<text x="${W - m.r}" y="${H - 6}" class="as as-e">nu</text>`);
     delen.push(`<text x="${m.l - 5}" y="10" class="as as-l">kW</text>`);
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Netvermogen afgelopen uur">${delen.join("")}</svg>`;
+    const svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Netvermogen afgelopen uur">${delen.join("")}</svg>`;
+    return this._tipVak("live", W, svg, (x) => {
+      const t = t0 + ((x - m.l) / (W - m.l - m.r)) * LIVE_VENSTER;
+      const v = vakken.find((k) => k.t <= t && t < k.t + stap);
+      if (!v) return null;
+      const terug = v.v < 0;
+      return {
+        html: `<div class="kopregel">${esc(this._tijd(v.t, { hour: "2-digit", minute: "2-digit", second: "2-digit" }))}</div>
+          <div class="waarde"><i style="background:var(--en-${terug ? "terug" : "net"})"></i>${terug ? "teruglevering" : "afname"}<b>${kw(Math.abs(v.v))}</b></div>`,
+        vlak: { x1: xt(v.t), x2: Math.min(W - m.r, xt(v.t + stap)), boven: m.t, onder: H - m.b },
+        boven: m.t,
+      };
+    });
   }
 
   _vakLabel(s, i, aantal, W) {
@@ -1488,7 +1500,12 @@ class EnergiePanel extends HTMLElement {
       delen.push(`<path d="${pad}" class="lijn" style="stroke:var(--en-zon)"/>`);
     }
     delen.push(`<text x="${m.l - 5}" y="10" class="as as-l">kWh</text>`);
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Afname en teruglevering in kWh">${delen.join("")}</svg>`;
+    const svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Afname en teruglevering in kWh">${delen.join("")}</svg>`;
+    return this._vakTip("stroom", W, H, m, svg, afname, (s, i) => [
+      ["afname", "net", kwh(s.v || 0)],
+      ...(terug.length ? [["teruglevering", "terug", kwh(terugW(i))]] : []),
+      ...(zon.length ? [["zon opgewekt", "zon", kwh(zon.find((z) => z.t === s.t)?.v || 0)]] : []),
+    ]);
   }
 
   // Bekende uurprijzen vanaf vannacht 00:00 uit het attribuut `prices` van de prijssensor
@@ -1654,6 +1671,30 @@ class EnergiePanel extends HTMLElement {
     });
   }
 
+  // Tijdvak van een staaf, voor in de tooltip.
+  _vakNaam(s) {
+    const vak = VAK[this._periode];
+    if (vak === "month") return this._tijd(s.t, { month: "long", year: "numeric" });
+    const dag = this._tijd(s.t, { weekday: "short", day: "numeric", month: "short" });
+    return vak === "day" ? dag : `${dag}, ${this._tijd(s.t)} – ${this._tijd(volgendVak(vak, s.t))}`;
+  }
+
+  // Tooltip per staaf; `regels(s, i)` geeft [naam, kleur of null, waarde].
+  _vakTip(sleutel, W, H, m, svg, staven, regels) {
+    const kolom = (W - m.l - m.r) / staven.length;
+    return this._tipVak(sleutel, W, svg, (x) => {
+      const i = Math.floor((x - m.l) / kolom);
+      const s = staven[i];
+      if (!s || s.toekomst) return null;
+      return {
+        html: `<div class="kopregel">${esc(this._vakNaam(s))}${s.lopend ? " (tot nu)" : ""}</div>
+          ${regels(s, i).map(([naam, kleur, waarde]) => `<div class="waarde"><i${kleur ? ` style="background:var(--en-${kleur})"` : ""}></i>${naam}<b>${waarde}</b></div>`).join("")}`,
+        vlak: { x1: m.l + i * kolom, x2: m.l + (i + 1) * kolom, boven: m.t, onder: H - m.b },
+        boven: m.t,
+      };
+    });
+  }
+
   // Grafiek met tooltip: `vind(x)` geeft voor een x in svg-eenheden
   // { html, boven, vlak? } terug, of null voor geen tooltip.
   _tipVak(sleutel, W, svg, vind) {
@@ -1789,7 +1830,14 @@ class EnergiePanel extends HTMLElement {
       if (label) delen.push(`<text x="${x + balk / 2}" y="${H - 6}" class="as as-m">${label}</text>`);
     });
     delen.push(`<text x="${m.l - 5}" y="10" class="as as-l">${eenheid}</text>`);
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${eenheid === "€" ? (soort === "gas" ? "Gaskosten" : "Waterkosten") : soort === "gas" ? "Gasverbruik" : "Waterverbruik"} in ${eenheid === "€" ? "euro" : eenheid}">${delen.join("")}</svg>`;
+    const svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${eenheid === "€" ? (soort === "gas" ? "Gaskosten" : "Waterkosten") : soort === "gas" ? "Gasverbruik" : "Waterverbruik"} in ${eenheid === "€" ? "euro" : eenheid}">${delen.join("")}</svg>`;
+    const metVast = staven.some((s) => s.vast);
+    return this._vakTip(soort, W, H, m, svg, staven, (s) => eenheid !== "€"
+      ? [[soort, soort, eenheid === "L" ? `${fmt(s.v || 0)} L` : m3(s.v || 0)]]
+      : [
+        [metVast ? "variabel" : "kosten", soort, euro(s.v || 0)],
+        ...(metVast ? [["vast", "vast", euro(s.vast || 0)], ["samen", null, euro((s.v || 0) + (s.vast || 0))]] : []),
+      ]);
   }
 
   // -- Water ----------------------------------------------------------------
@@ -2057,7 +2105,19 @@ class EnergiePanel extends HTMLElement {
       if (label) delen.push(`<text x="${x + balk / 2}" y="${H - 6}" class="as as-m">${label}</text>`);
     });
     delen.push(`<text x="${m.l - 5}" y="10" class="as as-l">€</text>`);
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kosten in euro">${delen.join("")}</svg>`;
+    const svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kosten in euro">${delen.join("")}</svg>`;
+    // Alleen de onderdelen die in deze grafiek voorkomen.
+    const onderdelen = [
+      ["afname", "net", (s) => s.afname],
+      ["teruglevering", "terug", (s) => -s.vergoeding],
+      ["gas", "gas", (s) => s.gas],
+      ["water", "water", (s) => s.water],
+      ["vast", "vast", (s) => s.vast],
+    ].filter(([naam, , v]) => naam === "afname" || vakken.some((s) => v(s)));
+    return this._vakTip("kosten", W, H, m, svg, vakken, (s) => [
+      ...onderdelen.map(([naam, kleur, v]) => [naam, kleur, euro(v(s))]),
+      ...(onderdelen.length > 1 ? [["samen", null, euro(som(onderdelen.map(([, , v]) => v(s))))]] : []),
+    ]);
   }
 
   _optiesKaart() {

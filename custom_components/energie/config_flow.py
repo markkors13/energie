@@ -15,6 +15,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, selector
 
+from .configuratie import CONFIGURATIE, water_uit_configuratie
 from .const import (
     APPARAATKLASSEN,
     CONF_HOOFDZEKERING,
@@ -48,6 +49,18 @@ def _entiteit_velden() -> dict[Any, Any]:
             filter_["device_class"] = klasse
         velden[sleutel(rol)] = selector.EntitySelector(filter_)
     return velden
+
+
+def _tarief_veld() -> dict[Any, Any]:
+    """Zonder default, zodat het tarief ook weer leeg te maken is."""
+    return {
+        vol.Optional(CONF_WATER_TARIEF): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=0, max=50, step="any", unit_of_measurement="€/m³",
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        )
+    }
 
 
 def _controleer(hass: HomeAssistant, invoer: dict[str, Any]) -> dict[str, str]:
@@ -100,6 +113,7 @@ class EnergieOptionsFlow(OptionsFlowWithReload):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         fouten: dict[str, str] = {}
+        verborgen = water_uit_configuratie(self.hass.data.get(CONFIGURATIE))
         if user_input is not None:
             fouten = _controleer(self.hass, user_input)
             try:
@@ -110,7 +124,7 @@ class EnergieOptionsFlow(OptionsFlowWithReload):
                 self.hass.config_entries.async_update_entry(
                     self.config_entry, data=_schoon(user_input)
                 )
-                return self.async_create_entry(data=bewaar(user_input))
+                return self.async_create_entry(data=bewaar(user_input, self.config_entry.options if verborgen else {}))
         schema = vol.Schema(
             {
                 vol.Required(
@@ -123,13 +137,8 @@ class EnergieOptionsFlow(OptionsFlowWithReload):
                     )
                 ),
                 **_entiteit_velden(),
-                # Zonder default, zodat het tarief ook weer leeg te maken is.
-                vol.Optional(CONF_WATER_TARIEF): selector.NumberSelector(
-                    selector.NumberSelectorConfig(
-                        min=0, max=50, step="any", unit_of_measurement="€/m³",
-                        mode=selector.NumberSelectorMode.BOX,
-                    )
-                ),
+                # Bepaalt Configuratie het tarief, dan heeft dit veld geen effect.
+                **({} if verborgen else _tarief_veld()),
                 vol.Optional(CONF_WATER_HISTORIE): selector.TextSelector(
                     selector.TextSelectorConfig(multiline=True)
                 ),

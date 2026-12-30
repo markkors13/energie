@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date
 import math
 import re
@@ -52,10 +53,14 @@ def water_historie(tekst: str | None) -> list[dict[str, Any]]:
     return [{"van": van.isoformat(), "tot": tot.isoformat(), "m3": m3} for van, tot, m3 in lijst]
 
 
-def bewaar(invoer: dict[str, Any]) -> dict[str, Any]:
-    """Wat er van het optieformulier in entry.options komt; leeg tarief vervalt."""
+def bewaar(invoer: dict[str, Any], huidig: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Wat er van het optieformulier in entry.options komt; leeg tarief vervalt.
+
+    `huidig`: de opties van nu als het tariefveld verborgen was; het tarief
+    daaruit blijft dan bewaard.
+    """
     opties: dict[str, Any] = {CONF_HOOFDZEKERING: int(invoer[CONF_HOOFDZEKERING])}
-    if (tarief := water_tarief(invoer)) is not None:
+    if (tarief := water_tarief({**(huidig or {}), **invoer})) is not None:
         opties[CONF_WATER_TARIEF] = tarief
     if historie := (invoer.get(CONF_WATER_HISTORIE) or "").strip():
         opties[CONF_WATER_HISTORIE] = historie

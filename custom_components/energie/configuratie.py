@@ -36,6 +36,11 @@ def paneel_tarieven(gegevens: Any, eigen_watertarief: float | None) -> dict[str,
     }
 
 
+def water_uit_configuratie(gegevens: Any) -> bool:
+    """Of Configuratie het watertarief bepaalt; dan telt de eigen instelling niet."""
+    return bool(paneel_tarieven(gegevens, None)["water_tarieven"])
+
+
 def _eigen_water(tarief: float | None) -> list[dict[str, Any]]:
     return [] if tarief is None else [{"vanaf": None, "tarief": tarief}]
 
