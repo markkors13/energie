@@ -2,6 +2,7 @@
   "domain": "energie",
   "name": "Energie",
   "codeowners": ["@markkors13"],
+  "after_dependencies": ["configuratie"],
   "config_flow": true,
   "dependencies": [
     "frontend",
@@ -18,5 +19,5 @@
   "issue_tracker": "https://github.com/markkors13/energie/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.5.1"
+  "version": "0.6.0"
 }

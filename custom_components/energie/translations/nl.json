@@ -55,7 +55,7 @@
         "data_description": {
           "hoofdzekering_a": "Volle schaal van de fasebalken.",
           "water_totaal": "Voor verbruik en kosten per periode. Leeg: de waterbron uit de energie-instellingen van Home Assistant, als die er is.",
-          "water_tarief": "Prijs per m³ inclusief belastingen, zonder vastrecht. Leeg: wel verbruik, geen kosten.",
+          "water_tarief": "Prijs per m³ inclusief belastingen, zonder vastrecht. Leeg: wel verbruik, geen kosten. Een watertarief in Configuratie gaat voor.",
           "water_historie": "Eén periode per regel: begindatum, einddatum (t/m) en m³, bijvoorbeeld 01-01-2024 31-12-2024 100. Alleen voor de vergelijking."
         }
       }

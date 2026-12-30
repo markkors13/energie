@@ -68,8 +68,8 @@ Water toont het gemiddelde per dag ernaast. Dekt het dezelfde maand of hetzelfde
 jaar een jaar eerder volledig, dan staat er ook een vergelijking met "ongeveer":
 het verbruik is dan gelijk over de dagen verdeeld. Gemeten cijfers gaan voor.
 
-Kosten zijn verbruik × het ingevulde tarief. Een nieuw tarief geldt ook voor
-het verbruik dat je terugkijkt; pas het dus rond de jaarwisseling aan.
+Kosten zijn verbruik × het tarief. De grafiek op het tabblad Water wisselt
+tussen verbruik en kosten.
 
 Zonder watermeter blijft het paneel zoals het was: geen tabblad en geen kaarten
 voor water. Zolang er nog geen statistieken zijn, staat er "–" en geen 0.
@@ -77,6 +77,23 @@ voor water. Zolang er nog geen statistieken zijn, staat er "–" en geen 0.
 De HomeWizard-watermeter (integratie *HomeWizard*) levert beide sensoren,
 "Total water usage" en "Water usage". Dat werkt alleen met voeding via USB-C: op
 batterijen is de lokale API niet beschikbaar.
+
+## Tarieven uit Configuratie
+
+Met de integratie [Configuratie](https://github.com/markkors13/configuratie) komen
+de watertarieven daarvandaan, met ingangsdatum: elk verbruik telt met het tarief
+dat toen gold. Een watertarief bij Opties geldt dan alleen nog als er in
+Configuratie geen staat. Verder toont het paneel dan:
+
+- **Vaste kosten** van stroom, gas en water, gelijk verdeeld over het jaar.
+  Water telt vanaf de eerste dag met metingen. Op het tabblad Kosten staan ze in
+  een eigen kaart met het totaal; de andere bedragen daar en op Overzicht blijven
+  zonder vaste kosten. In de kostengrafiek van Water hebben ze een eigen kleur.
+- **Maandbedrag**: bij *Maand* een balk met de kosten tot nu toe tegenover wat je
+  per maand vooruitbetaalt, voor stroom en gas samen en voor water.
+
+Zonder Configuratie werkt het paneel met de eigen instelling, zonder vaste kosten
+en maandbedragen.
 
 ## Zon of net per apparaat
 
@@ -102,8 +119,8 @@ pip install -r requirements_test.txt
 pytest
 ```
 
-De tests dekken de verdeling over zon en net (`herkomst.py`) en de opties
-(`opties.py`) en draaien zonder Home Assistant.
+De tests dekken de verdeling over zon en net (`herkomst.py`), de opties
+(`opties.py`) en de tarieven uit Configuratie (`configuratie.py`) en draaien zonder Home Assistant.
 
 ## Installeren
 

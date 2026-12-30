@@ -36,6 +36,7 @@ from .const import (
 )
 from .herkomst import tel_op, verdeel
 from .opties import water_historie, water_tarief
+from .configuratie import CONFIGURATIE, paneel_tarieven
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -67,7 +68,7 @@ def paneel_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     return {
         "entiteiten": entiteiten,
         "hoofdzekering_a": entry.options.get(CONF_HOOFDZEKERING, STANDAARD_HOOFDZEKERING),
-        "water_tarief": water_tarief(dict(entry.options)),
+        **paneel_tarieven(hass.data.get(CONFIGURATIE), water_tarief(dict(entry.options))),
         # Bij het opslaan gecontroleerd, zie config_flow.
         "water_historie": water_historie(entry.options.get(CONF_WATER_HISTORIE)),
     }

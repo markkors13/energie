@@ -55,7 +55,7 @@
         "data_description": {
           "hoofdzekering_a": "Full scale of the phase load bars.",
           "water_totaal": "Used for usage and costs per period. Leave empty to use the water source from the Home Assistant energy settings.",
-          "water_tarief": "Price per m³ including taxes, excluding standing charges. Leave empty to show usage without costs.",
+          "water_tarief": "Price per m³ including taxes, excluding standing charges. Leave empty to show usage without costs. A water rate in Configuratie takes precedence.",
           "water_historie": "One period per line: start date, end date (inclusive) and m³, for example 01-01-2024 31-12-2024 100. Only used for comparison."
         }
       }
