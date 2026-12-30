@@ -112,7 +112,7 @@ const SCROLL_RUST_MS = 400;
 // het paneel bij elk bezoek opnieuw aan. Zo staan de cijfers er meteen en
 // wordt alleen ververst wat verouderd is.
 const GEHEUGEN = {};
-const BEWAARD = ["_data", "_bronnen", "_stand", "_perioden", "_vorigJaar", "_prijzen", "_live", "_waterWeergave"];
+const BEWAARD = ["_data", "_bronnen", "_stand", "_perioden", "_vorigJaar", "_prijzen", "_live", "_weergave"];
 
 const foutTekst = (err) =>
   err?.message || err?.error?.message || (typeof err === "object" ? JSON.stringify(err) : String(err));
@@ -205,7 +205,8 @@ class EnergiePanel extends HTMLElement {
     this._vorigJaar = {};
     this._prijzen = null;
     this._live = [];
-    this._waterWeergave = "verbruik";
+    // Per tabblad: verbruik of kosten in de grafiek.
+    this._weergave = { stroom: "verbruik", gas: "verbruik", water: "verbruik" };
     this._bezig = new Set();
     for (const veld of BEWAARD) if (GEHEUGEN[veld] !== undefined) this[veld] = GEHEUGEN[veld];
   }
@@ -919,8 +920,8 @@ class EnergiePanel extends HTMLElement {
         this._render();
         this._laadTab();
         break;
-      case "waterweergave":
-        this._waterWeergave = waarde;
+      case "weergave":
+        this._weergave = { ...this._weergave, [this._tab]: waarde };
         this._bewaar();
         this._render();
         break;
@@ -1326,6 +1327,8 @@ class EnergiePanel extends HTMLElement {
     const afname = this._staven(b.afname);
     const terug = this._staven(b.terug);
     const zon = this._staven(b.zon);
+    const metKosten = b.kostAfname.length > 0;
+    const inEuro = metKosten && this._weergave.stroom === "kosten";
     const vastTarief = this._vastTarief("stroom");
     const terugTarief = b.terug.length ? this._vastTarief("teruglevering") : null;
     const prijsNu = vastTarief ?? this._prijs(b.stroomprijs, null);
@@ -1350,13 +1353,18 @@ class EnergiePanel extends HTMLElement {
       </section>
       ${c?.vastStroom < 0 ? `<p class="sub">${VAST_NEGATIEF}</p>` : ""}
       <section class="kaart">
-        <h2>${{ dag: "Per uur", week: "Per dag", maand: "Per dag", jaar: "Per maand" }[this._periode]}</h2>
-        <div class="grafiek">${this._stroomGrafiek(this._grafiekBreedte, afname, terug, zon)}</div>
+        ${this._grafiekKop("stroom", metKosten)}
+        ${inEuro ? `<div class="grafiek">${this._kostenGrafiek(this._grafiekBreedte, this._stroomKosten())}</div>
+        ${!c ? "" : `<div class="legenda">
+          <span><i style="background:var(--en-net)"></i>afname ${euro(c.kostAfname)}</span>
+          ${b.vergoeding.length ? `<span><i style="background:var(--en-terug)"></i>teruglevering ${euro(-(c.vergoeding ?? 0))}</span>` : ""}
+          ${c.vastStroom === null ? "" : `<span><i style="background:var(--en-vast)"></i>vast ${euro(c.vastStroom)}</span>`}
+        </div>`}` : `<div class="grafiek">${this._stroomGrafiek(this._grafiekBreedte, afname, terug, zon)}</div>
         <div class="legenda">
           <span><i style="background:var(--en-net)"></i>afname</span>
           ${b.terug.length ? '<span><i style="background:var(--en-terug)"></i>teruglevering</span>' : ""}
           ${b.zon.length ? '<span><i class="lijn" style="border-color:var(--en-zon)"></i>zon</span>' : ""}
-        </div>
+        </div>`}
       </section>
       ${vastTarief !== null ? `<section class="kaart">
         <h2>Stroomtarief</h2>
@@ -1368,6 +1376,13 @@ class EnergiePanel extends HTMLElement {
         <div class="rij"><h2>Stroomprijs ${this._prijsPlanning()?.some((p) => p.tot > middernacht(middernacht() + 36 * UUR)) ? "vandaag en morgen" : "vandaag"}</h2><span class="label">nu € ${fmt(prijsNu, 3)}/kWh</span></div>
         <div class="grafiek">${this._prijsGrafiek(this._grafiekBreedte)}</div>
       </section>` : ""}`;
+  }
+
+  // Stroomkosten per vak, in de vorm van _kostenGrafiek.
+  _stroomKosten() {
+    const terug = this._staven(this._bronnen.vergoeding);
+    return this._metVast("stroom", this._staven(this._bronnen.kostAfname))
+      .map((s, i) => ({ ...s, afname: s.v || 0, vergoeding: terug[i]?.v || 0, gas: 0, water: 0 }));
   }
 
   // Netvermogen van het afgelopen uur, gebundeld per halve minuut.
@@ -1697,6 +1712,8 @@ class EnergiePanel extends HTMLElement {
     const verschil = c?.gas !== null && c?.gas !== undefined && vj ? procent(c.gas - vj, vj) : null;
     const chip = verschil === null ? "" : `<span class="chip ${verschil <= 0 ? "goed" : "let-op"}">${verschil >= 0 ? "+" : "−"}${fmt(Math.abs(verschil))}%</span>`;
     const staven = this._staven(b.gas);
+    const metKosten = b.kostGas.length > 0;
+    const inEuro = metKosten && this._weergave.gas === "kosten";
     const dagen = this._dagen();
     return `
       <section class="kaart held-net">
@@ -1717,9 +1734,29 @@ class EnergiePanel extends HTMLElement {
         ${this._periode === "dag" ? "" : this._tegel("Gemiddeld per dag", c?.gas === null || !c ? "–" : m3(c.gas / dagen), `${dagen} ${dagen === 1 ? "dag" : "dagen"}`)}
       </section>
       <section class="kaart">
-        <h2>${{ dag: "Per uur", week: "Per dag", maand: "Per dag", jaar: "Per maand" }[this._periode]}</h2>
-        <div class="grafiek">${this._volumeGrafiek(this._grafiekBreedte, staven)}</div>
+        ${this._grafiekKop("gas", metKosten)}
+        <div class="grafiek">${inEuro ? this._volumeGrafiek(this._grafiekBreedte, this._metVast("gas", this._staven(b.kostGas)), "gas", "€") : this._volumeGrafiek(this._grafiekBreedte, staven)}</div>
+        ${!inEuro || !c || c.kostGas === null ? "" : `<div class="legenda">
+          <span><i style="background:var(--en-gas)"></i>variabel (verbruik) ${euro(c.kostGas)}</span>
+          ${c.vastGas === null ? "" : `<span><i style="background:var(--en-vast)"></i>vast ${euro(c.vastGas)}</span>`}
+        </div>`}
       </section>`;
+  }
+
+  // Titel van een verbruiksgrafiek, met de keuze tussen verbruik en kosten.
+  _grafiekKop(soort, metKosten) {
+    const naam = { dag: "Per uur", week: "Per dag", maand: "Per dag", jaar: "Per maand" }[this._periode];
+    const keuze = [["verbruik", "Verbruik"], ["kosten", "Kosten"]].map(([id, label]) => {
+      const actief = this._weergave[soort] === id;
+      return `<button class="${actief ? "actief" : ""}" data-actie="weergave" data-waarde="${id}" role="radio" aria-checked="${actief}">${label}</button>`;
+    });
+    return `<div class="rij"><h2>${naam}</h2>${metKosten ? `<div class="segment twee" role="radiogroup" aria-label="Weergave">${keuze.join("")}</div>` : ""}</div>`;
+  }
+
+  // Vaste kosten van één soort per staaf erbij.
+  _metVast(soort, staven) {
+    const vak = VAK[this._periode];
+    return staven.map((s) => ({ ...s, vast: s.toekomst ? 0 : this._vast(soort, s.t, Math.min(Date.now(), volgendVak(vak, s.t))) ?? 0 }));
   }
 
   // Staafdiagram van gas of water; `eenheid` L, m³ of €. Een staaf met `vast`
@@ -1752,7 +1789,7 @@ class EnergiePanel extends HTMLElement {
       if (label) delen.push(`<text x="${x + balk / 2}" y="${H - 6}" class="as as-m">${label}</text>`);
     });
     delen.push(`<text x="${m.l - 5}" y="10" class="as as-l">${eenheid}</text>`);
-    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${eenheid === "€" ? "Waterkosten" : soort === "gas" ? "Gasverbruik" : "Waterverbruik"} in ${eenheid === "€" ? "euro" : eenheid}">${delen.join("")}</svg>`;
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${eenheid === "€" ? (soort === "gas" ? "Gaskosten" : "Waterkosten") : soort === "gas" ? "Gasverbruik" : "Waterverbruik"} in ${eenheid === "€" ? "euro" : eenheid}">${delen.join("")}</svg>`;
   }
 
   // -- Water ----------------------------------------------------------------
@@ -1846,14 +1883,14 @@ class EnergiePanel extends HTMLElement {
     const staven = this._staven(b.water);
     const inLiters = Math.max(0, ...staven.map((s) => s.v || 0)) < 1;
     const metKosten = this._heeftWaterkosten();
-    const inEuro = metKosten && this._waterWeergave === "kosten";
+    const inEuro = metKosten && this._weergave.water === "kosten";
     const nu = Date.now();
     const vast = c?.vastWater ?? null;
     const kosten = c?.totWater ?? null;
     const grafiek = c && c.water === null
       ? '<p class="sub">Nog geen gegevens in deze periode.</p>'
       : inEuro
-        ? this._volumeGrafiek(this._grafiekBreedte, this._waterKostenStaven().map((s) => ({ ...s, vast: s.toekomst ? 0 : this._vast("water", s.t, Math.min(nu, volgendVak(VAK[this._periode], s.t))) })), "water", "€")
+        ? this._volumeGrafiek(this._grafiekBreedte, this._metVast("water", this._waterKostenStaven()), "water", "€")
         : this._volumeGrafiek(this._grafiekBreedte, inLiters ? staven.map((s) => ({ ...s, v: s.v === null ? null : s.v * 1000 })) : staven, "water", inLiters ? "L" : "m³");
     const dagen = this._waterDagen();
     return `
@@ -1878,8 +1915,7 @@ class EnergiePanel extends HTMLElement {
         ${eerder ? this._tegel("Eerder gemiddeld per dag", water(eerder.perDag), `${datum(eerder.van)} t/m ${datum(eerder.tot)}`) : ""}
       </section>
       <section class="kaart">
-        <div class="rij"><h2>${{ dag: "Per uur", week: "Per dag", maand: "Per dag", jaar: "Per maand" }[this._periode]}</h2>${!metKosten ? "" : `
-          <div class="segment twee" role="radiogroup" aria-label="Weergave">${[["verbruik", "Verbruik"], ["kosten", "Kosten"]].map(([id, naam]) => `<button class="${(id === "kosten") === inEuro ? "actief" : ""}" data-actie="waterweergave" data-waarde="${id}" role="radio" aria-checked="${(id === "kosten") === inEuro}">${naam}</button>`).join("")}</div>`}</div>
+        ${this._grafiekKop("water", metKosten)}
         <div class="grafiek">${grafiek}</div>
         ${!inEuro || kosten === null ? "" : `<div class="legenda">
           <span><i style="background:var(--en-water)"></i>variabel (verbruik) ${euro(c.kostWater)}</span>

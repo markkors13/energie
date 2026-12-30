@@ -69,8 +69,8 @@ Water toont het gemiddelde per dag ernaast. Dekt het dezelfde maand of hetzelfde
 jaar een jaar eerder volledig, dan staat er ook een vergelijking met "ongeveer":
 het verbruik is dan gelijk over de dagen verdeeld. Gemeten cijfers gaan voor.
 
-Kosten zijn verbruik × het tarief. De grafiek op het tabblad Water wisselt
-tussen verbruik en kosten.
+Kosten zijn verbruik × het tarief. De grafieken op Stroom, Gas en Water
+wisselen tussen verbruik en kosten.
 
 Zonder watermeter blijft het paneel zoals het was: geen tabblad en geen kaarten
 voor water. Zolang er nog geen statistieken zijn, staat er "–" en geen 0.
