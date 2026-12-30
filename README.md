@@ -26,9 +26,9 @@ watermeter en het watertarief stel je daar in (zie hieronder).
 ## Paneel
 
 - **Overzicht**: netvermogen nu, kosten (stroom, gas en water), verbruik met het deel
-  uit zon, gas, een getekend huis (zon, net en gas →
-  huis → verwarming, warm water, laadpaal en overig, met teruglevering; een
-  dikkere lijn is meer kWh, streepjes lopen waar nu iets stroomt) en het verbruik per
+  uit zon, gas, een getekend huis (zon, net, gas en
+  water → huis → verwarming, warm water, laadpaal en overig, met teruglevering;
+  streepjes lopen waar nu iets stroomt) en het verbruik per
   apparaat, voor vandaag, deze week, maand of dit jaar. De groepen worden
   herkend aan de apparaatnamen in de energie-instellingen.
 
@@ -52,7 +52,7 @@ watermeter en het watertarief stel je daar in (zie hieronder).
 ## Water
 
 Bij Opties (Settings → Devices & services → Energie → Configure, of de knop
-*Opties* in het paneel) staan vier velden:
+*Opties* onderaan het tabblad Kosten) staan vier velden:
 
 - **Watermeter: totaalstand** (m³): voor verbruik en kosten. Leeg: de
   waterbron uit de energie-instellingen, als die er is.

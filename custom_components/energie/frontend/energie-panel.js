@@ -178,6 +178,7 @@ const TEKENING = {
   panelen: '<path class="t-paneel" d="M-48-110L-34-146H34L48-110ZM-41-128H41M-12-146L-18-110M12-146L18-110"/>',
   mast: '<path class="t-lijn" d="M-18 0L-4-108H4L18 0M-26-88H26M-20-68H20M-26-88v7M26-88v7M-20-68v7M20-68v7M-7-84L14-32M7-84L-14-32M-14-32L18-2M14-32L-18-2"/>',
   gas: '<rect class="t-vlak" x="-27" y="-84" width="54" height="78" rx="8"/><path class="t-lijn" d="M-14-84v-14M14-84v-14"/><path class="t-vol" d="M0-68C4-56 17-50 14-34C12-22 5-18 0-18C-5-18-12-22-14-34C-15-43-8-47-6-55C-3-52-1-58 0-68Z"/>',
+  watermeter: '<path class="t-lijn" d="M-27 0H-19M19 0H27"/><circle class="t-vlak" r="19"/><path class="t-vol" d="M0-12C6-4 8-1 8 3A8 8 0 0 1-8 3C-8-1-6-4 0-12Z"/>',
   verwarming: '<path class="t-lijn" d="M-18-17H18a4 4 0 0 1 4 4V9a4 4 0 0 1-4 4H-18a4 4 0 0 1-4-4V-13a4 4 0 0 1 4-4ZM-11-17V13M0-17V13M11-17V13M-17 13v6M17 13v6"/>',
   water: '<rect class="t-vlak" x="-15" y="-20" width="30" height="40" rx="8"/><path class="t-vol" d="M0-11C5-4 7-1 7 3A7 7 0 0 1-7 3C-7-1-5-4 0-11Z"/>',
   laden: '<path class="t-lijn" d="M-26 11V-1L-18-3L-11-14H10L18-3L26 0V11Z"/><circle class="t-vol" cx="-14" cy="12" r="6"/><circle class="t-vol" cx="14" cy="12" r="6"/>',
@@ -1097,13 +1098,14 @@ class EnergiePanel extends HTMLElement {
       zonHuis: zonNu && (zon === null || net === null || zon + Math.min(0, net) > DREMPEL),
       // De gasmeter meldt eens per vijf minuten: ruimer venster.
       gas: b.gas.some((id) => opgelopen(id, 15)),
+      water: this._doorstroming() !== null ? this._doorstroming() > 0 : b.water.some(meter),
       huis: huis !== null ? huis > DREMPEL : afname || zonNu,
       meter,
     };
   }
 
-  // Getekend huis: zon boven het dak, mast links, gasmeter rechts en de
-  // grootverbruikers eronder. Lijndikte = kWh; streepjes lopen waar nu iets stroomt.
+  // Getekend huis: zon boven het dak, mast links, water- en gasmeter
+  // rechts en de grootverbruikers eronder. Streepjes lopen waar nu iets stroomt.
   _stroomverdeling(c) {
     const b = this._bronnen;
     if (!c || !b.afname.length || !(c.verbruik > 0)) return "";
@@ -1135,6 +1137,7 @@ class EnergiePanel extends HTMLElement {
     const afname = Math.max(0, c.afname ?? 0);
     const metZon = c.zon !== null;
     const metGas = b.gas.length > 0 && c.gas !== null;
+    const metWater = b.water.length > 0 && c.water !== null;
     const nu = this._stroomtNu();
 
     const W = Math.max(280, Math.round(this._grafiekBreedte));
@@ -1146,7 +1149,7 @@ class EnergiePanel extends HTMLElement {
     const xR = W - xL;
     const k = smal ? 0.8 : 1; // schaal van de tekeningen
     // Onderkant van huis, mast en gasmeter.
-    const y0 = (metZon ? 258 : 158) * k + 2;
+    const y0 = Math.max((metZon ? 258 : 158) * k + 2, metGas && metWater ? 138 * k + 52 : 0);
     const stap = Math.min(binnen / onder.length, 110);
     const xs = onder.map((_, i) => xM + stap * (i - (onder.length - 1) / 2));
     // Staan de buitenste verbruikers onder de tekst van net of gas, dan
@@ -1159,9 +1162,8 @@ class EnergiePanel extends HTMLElement {
     const f = (n) => n.toFixed(1);
 
     const delen = [];
-    const dikte = (v) => 1.5 + 8 * Math.min(1, Math.max(0, v) / huis);
-    const lijn = (pad, kleur, breed, actief, leeg = false) => {
-      delen.push(`<path d="${pad}" class="stroom${leeg ? " leeg" : ""}" style="stroke:${kleur};stroke-width:${f(breed)}"/>`);
+    const lijn = (pad, kleur, actief, leeg = false) => {
+      delen.push(`<path d="${pad}" class="stroom${leeg ? " leeg" : ""}" style="stroke:${kleur}"/>`);
       delen.push(`<path d="${pad}" class="${actief ? "stroomt" : "stil"}"/>`);
     };
     const teken = (x, y, inhoud, kleur) => delen.push(`<g transform="translate(${f(x)} ${f(y)}) scale(${k})"${kleur ? ` style="color:${kleur}"` : ""}>${inhoud}</g>`);
@@ -1169,21 +1171,29 @@ class EnergiePanel extends HTMLElement {
 
     const yLijn = y0 - 46 * k;
     if (metZon) {
-      lijn(`M${f(xM)} ${f(y0 - 192 * k)}V${f(y0 - 156 * k)}`, "var(--en-zon)", dikte(zelf), nu.zonHuis, !(zelf > 0));
+      lijn(`M${f(xM)} ${f(y0 - 192 * k)}V${f(y0 - 156 * k)}`, "var(--en-zon)", nu.zonHuis, !(zelf > 0));
       if (b.terug.length) {
-        lijn(`M${f(xM - 62 * k)} ${f(y0 - 134 * k)}C${f(xM - 100 * k)} ${f(y0 - 150 * k)} ${f(xL + 30 * k)} ${f(y0 - 160 * k)} ${f(xL + 9 * k)} ${f(y0 - 114 * k)}`, "var(--en-terug)", dikte(terug), nu.terug, !(terug > 0));
+        lijn(`M${f(xM - 62 * k)} ${f(y0 - 134 * k)}C${f(xM - 100 * k)} ${f(y0 - 150 * k)} ${f(xL + 30 * k)} ${f(y0 - 160 * k)} ${f(xL + 9 * k)} ${f(y0 - 114 * k)}`, "var(--en-terug)", nu.terug, !(terug > 0));
       }
       teken(xM, y0 - 226 * k, TEKENING.zon);
       tekst(xM + 42 * k, y0 - 226 * k - 3, "Zon", "sch-naam", "start");
       tekst(xM + 42 * k, y0 - 226 * k + 13, kwh(c.zon), "sch-waarde", "start");
     }
-    lijn(`M${f(xL + 30 * k)} ${f(yLijn)}H${f(xM - 73 * k)}`, "var(--en-net)", dikte(afname), nu.afname, !(afname > 0));
-    if (metGas) lijn(`M${f(xR - 30 * k)} ${f(yLijn)}H${f(xM + 73 * k)}`, "var(--en-gas)", 3, nu.gas, !(c.gas > 0));
+    lijn(`M${f(xL + 30 * k)} ${f(yLijn)}H${f(xM - 73 * k)}`, "var(--en-net)", nu.afname, !(afname > 0));
+    if (metGas) lijn(`M${f(xR - 30 * k)} ${f(yLijn)}H${f(xM + 73 * k)}`, "var(--en-gas)", nu.gas, !(c.gas > 0));
+    // Water boven gas; zonder gasmeter op die plek.
+    const yWater = metGas ? y0 - 117 * k - 46 : yLijn;
+    if (metWater) {
+      const pad = metGas
+        ? `M${f(xR - 28 * k)} ${f(yWater)}C${f(xM + 100 * k)} ${f(yWater)} ${f(xR - 34 * k)} ${f(y0 - 78 * k)} ${f(xM + 73 * k)} ${f(y0 - 78 * k)}`
+        : `M${f(xR - 28 * k)} ${f(yLijn)}H${f(xM + 73 * k)}`;
+      lijn(pad, "var(--en-water)", nu.water, !(c.water > 0));
+    }
     onder.forEach((o, i) => {
       const xi = xs[i];
       const van = xM + (i - (onder.length - 1) / 2) * 11;
       const midden = (yBocht + yTop) / 2;
-      lijn(`M${f(van)} ${f(y0 + 6)}V${f(yBocht)}C${f(van)} ${f(midden + 8)} ${f(xi)} ${f(midden - 8)} ${f(xi)} ${f(yTop)}`, o.kleur, dikte(o.v), o.v > 0 && (o.ids ? o.ids.some((id) => nu.meter(id)) : nu.huis), !(o.v > 0));
+      lijn(`M${f(van)} ${f(y0 + 6)}V${f(yBocht)}C${f(van)} ${f(midden + 8)} ${f(xi)} ${f(midden - 8)} ${f(xi)} ${f(yTop)}`, o.kleur, o.v > 0 && (o.ids ? o.ids.some((id) => nu.meter(id)) : nu.huis), !(o.v > 0));
     });
 
     teken(xL, y0, TEKENING.mast, "var(--en-net)");
@@ -1194,6 +1204,12 @@ class EnergiePanel extends HTMLElement {
       teken(xR, y0, TEKENING.gas, "var(--en-gas)");
       tekst(xR, y0 + 18, "Gas", "sch-naam");
       tekst(xR, y0 + 33, m3(c.gas), "sch-waarde");
+    }
+    if (metWater) {
+      const yTekstWater = metGas ? yWater + 19 * k + 14 : y0 + 18;
+      teken(xR, yWater, TEKENING.watermeter, "var(--en-water)");
+      tekst(xR, yTekstWater, "Water", "sch-naam");
+      tekst(xR, yTekstWater + 15, water(c.water), "sch-waarde");
     }
     teken(xM, y0, TEKENING.huis + (metZon ? TEKENING.panelen : ""), "var(--en-net)");
     tekst(xM, y0 - 78 * k, "Huis", "sch-naam");
@@ -1211,8 +1227,8 @@ class EnergiePanel extends HTMLElement {
     });
     return `<section class="kaart">
       <h2>Waar ging de energie heen ${this._periodeNaam()}</h2>
-      <div class="grafiek"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Energieverdeling: ${onder.map((o) => `${o.naam} ${kwh(o.v)}`).join(", ")}">${delen.join("")}</svg></div>
-      <p class="sub">Hoe dikker de lijn, hoe meer kWh. Bewegende streepjes: daar stroomt nu energie.${zonBreed > 0 ? " Onder het huis: geel is zon, blauw is net." : ""}</p>
+      <div class="grafiek"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Energieverdeling: ${onder.map((o) => `${o.naam} ${kwh(o.v)}`).join(", ")}${metGas ? `, gas ${m3(c.gas)}` : ""}${metWater ? `, water ${water(c.water)}` : ""}">${delen.join("")}</svg></div>
+      <p class="sub">Bewegende streepjes: daar stroomt nu iets. Gestippeld: niets in deze periode.${zonBreed > 0 ? " Onder het huis: geel is zon, blauw is net." : ""}</p>
     </section>`;
   }
 
@@ -1276,11 +1292,12 @@ class EnergiePanel extends HTMLElement {
       </div>`;
     };
     const legenda = metHerkomst
-      ? `<div class="legenda kop"><span><i style="background:var(--en-zon)"></i>zon</span><span><i style="background:var(--en-net)"></i>net</span></div>`
+      ? `<div class="legenda titel-legenda"><span><i style="background:var(--en-zon)"></i>zon</span><span><i style="background:var(--en-net)"></i>net</span></div>`
       : "";
     return `<section class="kaart">
       <div class="rij"><h2>Apparaten ${this._periodeNaam()}</h2>${legenda}</div>
       ${rijen.map(rij).join("")}
+      ${metHerkomst ? '<p class="sub onder">Het deel uit zon is berekend per vijf minuten (langer geleden: per uur), naar rato van de zon in het huisverbruik. Voor de laadpaal komt het van de Laadplanner.</p>' : ""}
     </section>`;
   }
 
@@ -1350,8 +1367,7 @@ class EnergiePanel extends HTMLElement {
       </section>` : b.stroomprijs || prijsNu !== null ? `<section class="kaart">
         <div class="rij"><h2>Stroomprijs ${this._prijsPlanning()?.some((p) => p.tot > middernacht(middernacht() + 36 * UUR)) ? "vandaag en morgen" : "vandaag"}</h2><span class="label">nu € ${fmt(prijsNu, 3)}/kWh</span></div>
         <div class="grafiek">${this._prijsGrafiek(this._grafiekBreedte)}</div>
-      </section>` : ""}
-      ${this._optiesKaart()}`;
+      </section>` : ""}`;
   }
 
   // Netvermogen van het afgelopen uur, gebundeld per halve minuut.
@@ -1703,8 +1719,7 @@ class EnergiePanel extends HTMLElement {
       <section class="kaart">
         <h2>${{ dag: "Per uur", week: "Per dag", maand: "Per dag", jaar: "Per maand" }[this._periode]}</h2>
         <div class="grafiek">${this._volumeGrafiek(this._grafiekBreedte, staven)}</div>
-      </section>
-      ${this._optiesKaart()}`;
+      </section>`;
   }
 
   // Staafdiagram van gas of water; `eenheid` L, m³ of €. Een staaf met `vast`
@@ -1872,8 +1887,7 @@ class EnergiePanel extends HTMLElement {
         </div>`}
         ${metKosten && c ? this._maandbedrag("water", c.kostWater, vast, "var(--en-water)") : ""}
       </section>
-      ${!metKosten && this._hass?.user?.is_admin ? `<section class="kaart"><p class="sub">Vul ${this._data.configuratie ? "in Configuratie" : "bij Opties"} het watertarief in om ook de kosten te zien.</p></section>` : ""}
-      ${this._optiesKaart()}`;
+      ${!metKosten && this._hass?.user?.is_admin ? `<section class="kaart"><p class="sub">Vul ${this._data.configuratie ? "in Configuratie" : "bij Opties"} het watertarief in om ook de kosten te zien.</p></section>` : ""}`;
   }
 
   // -- Kosten ---------------------------------------------------------------
@@ -2018,7 +2032,7 @@ class EnergiePanel extends HTMLElement {
         <button class="knop licht" data-actie="opties">Opties</button>
         ${this._data.configuratie ? '<button class="knop licht" data-actie="configuratie">Tarieven</button>' : ""}
       </div>
-      <p class="sub">Meters, apparaten en prijzen komen uit de energie-instellingen van Home Assistant${this._bronnen.waterKeuze || this._waterTarief() !== null ? "; de watermeter stel je in bij Opties" : ""}${this._data.configuratie ? ". Tarieven, vaste kosten en maandbedragen staan in Configuratie" : ""}. De totalen lopen live mee met de meters; de lichtere staaf is het lopende uur, de lopende dag of maand. Per apparaat is per vijf minuten (ouder dan de bewaartermijn: per uur) bepaald welk deel uit zon kwam: naar rato van de zon in het huisverbruik, voor de laadpaal volgens de Laadplanner.</p>
+      <p class="sub">Meters en apparaten kies je bij Energie-instellingen, de watermeter en overige sensoren bij Opties${this._data.configuratie ? ", prijzen, vaste kosten en maandbedragen bij Tarieven" : ""}. De lichtere staaf in de grafieken is het lopende uur, de lopende dag of de lopende maand.</p>
     </section>`;
   }
 }
@@ -2124,6 +2138,7 @@ const CSS = `
   .maandbedrag { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--en-rand); }
   .maandbedrag .splits { position: relative; margin: 8px 0 6px; }
   .maandbedrag .splits i { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--error-color, #db4437); }
+  .sub.onder { margin-top: 12px; }
   .kosten-rijen { margin-top: 10px; display: grid; gap: 4px; }
   .kosten-rijen .rij span:first-child { display: flex; align-items: center; gap: 6px; }
   .kosten-rijen .rij.totaal { font-weight: 500; border-top: 1px solid var(--en-rand); padding-top: 6px; }
@@ -2197,7 +2212,8 @@ const CSS = `
   .nul-lijn { stroke: var(--secondary-text-color); stroke-width: 1; opacity: .6; }
   .nu-lijn { stroke: var(--secondary-text-color); stroke-width: 1; stroke-dasharray: 2 3; }
   .stroom, .stroomt, .stil { fill: none; }
-  .stroom.leeg { stroke-dasharray: 4 4; opacity: .6; }
+  .stroom { stroke-width: 4; }
+  .stroom.leeg { stroke-width: 2; stroke-dasharray: 4 4; opacity: .6; }
   .stroomt { stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 4 12; animation: stroom 1.2s linear infinite; }
   @keyframes stroom { to { stroke-dashoffset: -16; } }
   @media (prefers-reduced-motion: reduce) { .stroomt { animation: none; } }
@@ -2238,7 +2254,7 @@ const CSS = `
   .legenda i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; }
   .legenda i.lijn { height: 0; border-radius: 0; border-top: 2px solid; background: none; vertical-align: 3px; }
   .legenda i.lijn.streep { border-top-style: dashed; }
-  .legenda.kop { margin-top: 0; }
+  .legenda.titel-legenda { margin-top: 0; }
 
   @media (min-width: 700px) {
     main { padding: 8px 24px 32px; gap: 16px; }
