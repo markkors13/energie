@@ -35,7 +35,7 @@ watermeter en het watertarief stel je daar in (zie hieronder).
 - **Stroom**: het netvermogen van het afgelopen uur (live), de belasting per
   fase, afname en teruglevering per uur, dag of maand met de zon als lijn, de
   verdeling over dal- en normaaltarief, netto kosten en de stroomprijs van
-  vandaag.
+  vandaag (bij een vast contract: het tarief).
 - **Gas**: gas vandaag en het afgelopen uur, kosten, het gemiddelde per dag,
   vergelijking met dezelfde periode vorig jaar en het verbruik per uur, dag of
   maand.
@@ -45,7 +45,8 @@ watermeter en het watertarief stel je daar in (zie hieronder).
   vergelijking met vorig jaar en het verbruik per uur, dag of maand.
 
 - **Kosten**: de kosten van vandaag, deze week, maand of dit jaar: stroom
-  (afname en teruglevering), gas en water met de gemiddelde prijs die je betaalde,
+  (afname en teruglevering), gas, water en vaste kosten, met het tarief of bij een dynamisch
+  contract de gemiddelde prijs die je betaalde,
   een grafiek per uur, dag of maand en de duurste en goedkoopste periode.
 
 ## Water
@@ -86,9 +87,13 @@ dat toen gold. Een watertarief bij Opties geldt dan alleen nog als er in
 Configuratie geen staat. Verder toont het paneel dan:
 
 - **Vaste kosten** van stroom, gas en water, gelijk verdeeld over het jaar.
-  Water telt vanaf de eerste dag met metingen. Op het tabblad Kosten staan ze in
-  een eigen kaart met het totaal; de andere bedragen daar en op Overzicht blijven
-  zonder vaste kosten. In de kostengrafiek van Water hebben ze een eigen kleur.
+  Water telt vanaf de eerste dag met metingen. Ze tellen op elk tabblad mee in
+  de totalen, met de verdeling in variabel en vast eronder, en hebben in de
+  kostengrafieken een eigen kleur. Zijn ze voor een periode niet ingevuld, dan
+  staat dat op het tabblad Kosten. Tarieven en gemiddelde prijzen per kWh en m³
+  zijn zonder vaste kosten.
+- **Vast tarief**: geldt nu een vast contract, dan staat overal het tarief in
+  plaats van een gemiddelde prijs of een prijsgrafiek.
 - **Maandbedrag**: bij *Maand* een balk met de kosten tot nu toe tegenover wat je
   per maand vooruitbetaalt, voor stroom en gas samen en voor water.
 

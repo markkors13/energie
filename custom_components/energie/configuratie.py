@@ -16,10 +16,11 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def paneel_tarieven(gegevens: Any, eigen_watertarief: float | None) -> dict[str, Any]:
-    """Watertarieven, vaste kosten en maandbedragen voor het paneel.
+    """Tarieven, vaste kosten en maandbedragen voor het paneel.
 
     `vaste_kosten` heeft per soort de bedragen per jaar met hun ingangsdatum;
-    `per_jaar` None betekent dat ze voor die tijd niet bekend zijn.
+    `per_jaar` None betekent dat ze voor die tijd niet bekend zijn. `vaste_prijzen` heeft per soort de prijs per
+    kWh of m³; None is een dynamisch tarief of salderen.
     """
     if isinstance(gegevens, dict) and gegevens.get("versie") == VERSIE:
         try:
@@ -30,12 +31,21 @@ def paneel_tarieven(gegevens: Any, eigen_watertarief: float | None) -> dict[str,
         "configuratie": False,
         "water_tarieven": _eigen_water(eigen_watertarief),
         "vaste_kosten": {},
+        "vaste_prijzen": {},
         "maandbedragen": {},
     }
 
 
 def _eigen_water(tarief: float | None) -> list[dict[str, Any]]:
     return [] if tarief is None else [{"vanaf": None, "tarief": tarief}]
+
+
+def _vaste_prijs(soort: str, tarief: dict[str, Any]) -> float | None:
+    if tarief["wijze"] != "vast":
+        return None
+    if soort == "teruglevering":
+        return round(tarief["vergoeding"] - tarief["kosten"], 6)
+    return tarief["prijs"]
 
 
 def _lees(gegevens: dict[str, Any], eigen_watertarief: float | None) -> dict[str, Any]:
@@ -47,6 +57,10 @@ def _lees(gegevens: dict[str, Any], eigen_watertarief: float | None) -> dict[str
         "vaste_kosten": {
             soort: [{"vanaf": t["vanaf"], "per_jaar": t["vast_jaar"]} for t in tarieven[soort]]
             for soort in ("stroom", "gas", "water")
+        },
+        "vaste_prijzen": {
+            soort: [{"vanaf": t["vanaf"], "prijs": _vaste_prijs(soort, t)} for t in tarieven[soort]]
+            for soort in ("stroom", "teruglevering", "gas")
         },
         "maandbedragen": {
             contract: {"bedrag": m["bedrag"], "vanaf": m["vanaf"]}

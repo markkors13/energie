@@ -11,7 +11,10 @@ def _gegevens():
                 {"vanaf": None, "wijze": "dynamisch", "vast_jaar": None},
                 {"vanaf": "2027-01-01", "wijze": "vast", "prijs": 0.25, "vast_jaar": -60.0},
             ],
-            "teruglevering": [],
+            "teruglevering": [
+                {"vanaf": None, "wijze": "salderen"},
+                {"vanaf": "2027-01-01", "wijze": "vast", "vergoeding": 0.063, "kosten": 0.036},
+            ],
             "gas": [],
             "water": [{"vanaf": "2027-01-01", "wijze": "vast", "prijs": 2.0, "vast_jaar": 58.0}],
         },
@@ -27,6 +30,11 @@ def test_uit_configuratie():
         {"vanaf": None, "per_jaar": None},
         {"vanaf": "2027-01-01", "per_jaar": -60.0},
     ]
+    assert r["vaste_prijzen"] == {
+        "stroom": [{"vanaf": None, "prijs": None}, {"vanaf": "2027-01-01", "prijs": 0.25}],
+        "teruglevering": [{"vanaf": None, "prijs": None}, {"vanaf": "2027-01-01", "prijs": 0.027}],
+        "gas": [],
+    }
     assert r["maandbedragen"] == {"energie": {"bedrag": 150.0, "vanaf": "2027-01-01"}}
 
 
@@ -43,6 +51,7 @@ def test_terugval_op_eigen_instelling(gegevens):
         "configuratie": False,
         "water_tarieven": [{"vanaf": None, "tarief": 1.5}],
         "vaste_kosten": {},
+        "vaste_prijzen": {},
         "maandbedragen": {},
     }
     assert paneel_tarieven(gegevens, None)["water_tarieven"] == []
