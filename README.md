@@ -88,8 +88,9 @@ Configuratie geen staat. Verder toont het paneel dan:
 
 - **Vaste kosten** van stroom, gas en water, gelijk verdeeld over het jaar.
   Water telt vanaf de eerste dag met metingen. Ze tellen op elk tabblad mee in
-  de totalen, met de verdeling in variabel en vast eronder, en hebben in de
-  kostengrafieken een eigen kleur. Zijn ze voor een periode niet ingevuld, dan
+  de totalen en hebben in de kostengrafieken een eigen kleur. De verdeling in
+  variabel en vast staat op Stroom, Gas, Water en Kosten; Overzicht toont alleen
+  totalen. Zijn ze voor een periode niet ingevuld, dan
   staat dat op het tabblad Kosten. Tarieven en gemiddelde prijzen per kWh en m³
   zijn zonder vaste kosten.
 - **Vast tarief**: geldt nu een vast contract, dan staat overal het tarief in

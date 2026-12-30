@@ -843,8 +843,8 @@ class EnergiePanel extends HTMLElement {
   }
 
   // "variabel … vast …" onder een totaal; leeg zonder bekende vaste kosten.
-  _opbouw(variabel, vast, tussen = "<br>") {
-    return variabel === null || vast === null ? "" : `variabel ${euro(variabel)}${tussen}vast ${euro(vast)}`;
+  _opbouw(variabel, vast) {
+    return variabel === null || vast === null ? "" : `variabel ${euro(variabel)}<br>vast ${euro(vast)}`;
   }
 
   _heeftWaterkosten() {
@@ -1030,15 +1030,13 @@ class EnergiePanel extends HTMLElement {
     }
     const laden = '<p class="sub">Laden…</p>';
     const dagen = this._dagen();
+    // Alleen totalen; de opbouw staat op de tabbladen zelf.
     const kosten = !c ? laden : `
       <div class="groot">${c.totaal === null ? "–" : euro(c.totaal)}</div>
-      ${this._periode !== "dag" && c.totaal !== null ? `<div class="sub">gemiddeld ${euro(c.totaal / dagen)} per dag</div>` : ""}
-      ${c.vast === null || c.kosten === null ? "" : `<div class="sub">${this._opbouw(c.kosten, c.vast, " · ")}</div>`}
       <div class="kosten-rijen">
-        ${c.kostStroom === null ? "" : `<div class="rij"><span><i class="stip" style="background:var(--en-net)"></i> Stroom</span><span>${euro(c.totStroom)}</span></div>
-          ${c.vergoeding || c.vastStroom !== null ? `<div class="rij sub"><span>${[`afname ${euro(c.kostAfname)}`, c.vergoeding ? `teruglevering ${euro(-c.vergoeding)}` : "", c.vastStroom === null ? "" : `vast ${euro(c.vastStroom)}`].filter(Boolean).join(" · ")}</span></div>` : ""}`}
-        ${c.kostGas === null ? "" : `<div class="rij"><span><i class="stip" style="background:var(--en-gas)"></i> Gas</span><span>${euro(c.totGas)}</span></div>${c.vastGas === null ? "" : `<div class="rij sub"><span>${this._opbouw(c.kostGas, c.vastGas, " · ")}</span></div>`}`}
-        ${c.kostWater === null ? "" : `<div class="rij"><span><i class="stip" style="background:var(--en-water)"></i> Water</span><span>${euro(c.totWater)}</span></div>${c.vastWater === null ? "" : `<div class="rij sub"><span>${this._opbouw(c.kostWater, c.vastWater, " · ")}</span></div>`}`}
+        ${c.totStroom === null ? "" : `<div class="rij"><span><i class="stip" style="background:var(--en-net)"></i> Stroom</span><span>${euro(c.totStroom)}</span></div>`}
+        ${c.totGas === null ? "" : `<div class="rij"><span><i class="stip" style="background:var(--en-gas)"></i> Gas</span><span>${euro(c.totGas)}</span></div>`}
+        ${c.totWater === null ? "" : `<div class="rij"><span><i class="stip" style="background:var(--en-water)"></i> Water</span><span>${euro(c.totWater)}</span></div>`}
       </div>`;
     const stroomTegel = !c ? laden : `
       <div class="groot">${fmt(c.verbruik, c.verbruik < 100 ? 1 : 0)} <small>kWh verbruikt</small></div>
@@ -2129,7 +2127,6 @@ const CSS = `
   .kosten-rijen { margin-top: 10px; display: grid; gap: 4px; }
   .kosten-rijen .rij span:first-child { display: flex; align-items: center; gap: 6px; }
   .kosten-rijen .rij.totaal { font-weight: 500; border-top: 1px solid var(--en-rand); padding-top: 6px; }
-  .kosten-rijen .rij.sub { margin: 0 0 4px 14px; }
 
   .apparaat { margin-top: 10px; }
   .apparaat .sub { margin: 0; }
