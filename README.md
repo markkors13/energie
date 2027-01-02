@@ -41,7 +41,8 @@ watermeter en het watertarief stel je daar in (zie hieronder).
   maand.
 
 - **Water** (alleen met een gekoppelde watermeter): water vandaag, de
-  doorstroming nu en het afgelopen uur, kosten, het gemiddelde per dag,
+  doorstroming nu en het afgelopen uur, een lijndiagram van de doorstroming over
+  4, 8, 12 of 24 uur, kosten, het gemiddelde per dag,
   vergelijking met vorig jaar en het verbruik per uur, dag of maand.
 
 - **Kosten**: de kosten van vandaag, deze week, maand of dit jaar: stroom
@@ -56,7 +57,8 @@ Bij Opties (Settings → Devices & services → Energie → Configure, of de kno
 
 - **Watermeter: totaalstand** (m³): voor verbruik en kosten. Leeg: de
   waterbron uit de energie-instellingen, als die er is.
-- **Watermeter: doorstroming** (L/min): optioneel, voor de waarde "nu".
+- **Watermeter: doorstroming** (L/min): optioneel, voor de waarde "nu" en
+  het lijndiagram van de doorstroming.
 - **Watertarief** (€/m³): de prijs per m³ inclusief belastingen, zonder
   vastrecht. Staat het watertarief in Configuratie, dan geldt dat en is dit veld
   verborgen. Leeg: de kosten die Home Assistant voor de waterbron bijhoudt, of

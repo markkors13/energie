@@ -24,6 +24,13 @@ const PERIODES = [
   ["maand", "Maand"],
   ["jaar", "Jaar"],
 ];
+// Tijdschaal van de doorstroming van water, in uren.
+const BEREIKEN = [
+  ["4", "4 uur"],
+  ["8", "8 uur"],
+  ["12", "12 uur"],
+  ["24", "24 uur"],
+];
 const VERVERS_MS = 60_000;
 const BRONNEN_MS = 10 * 60_000;
 const PRIJS_MS = 5 * 60_000;
@@ -32,6 +39,9 @@ const MIN = 60_000;
 const UUR = 60 * MIN;
 const DAG = 24 * UUR;
 const LIVE_VENSTER = UUR;
+// Doorstroming: altijd het langste bereik laden, dan wisselt de schaal meteen.
+const DOORSTROOM_VENSTER = DAG;
+const DOORSTROOM_MS = 5 * MIN;
 // Een statistiek van vijf minuten is pas even na de grens berekend.
 const GRENS_MARGE = 90_000;
 
@@ -112,7 +122,7 @@ const SCROLL_RUST_MS = 400;
 // het paneel bij elk bezoek opnieuw aan. Zo staan de cijfers er meteen en
 // wordt alleen ververst wat verouderd is.
 const GEHEUGEN = {};
-const BEWAARD = ["_data", "_bronnen", "_stand", "_perioden", "_vorigJaar", "_prijzen", "_live", "_weergave"];
+const BEWAARD = ["_data", "_bronnen", "_stand", "_perioden", "_vorigJaar", "_prijzen", "_live", "_weergave", "_doorstroom", "_bereik"];
 
 const foutTekst = (err) =>
   err?.message || err?.error?.message || (typeof err === "object" ? JSON.stringify(err) : String(err));
@@ -207,6 +217,9 @@ class EnergiePanel extends HTMLElement {
     this._live = [];
     // Per tabblad: verbruik of kosten in de grafiek.
     this._weergave = { stroom: "verbruik", gas: "verbruik", water: "verbruik" };
+    // Doorstroming van water: { id, geladen, punten } en de gekozen tijdschaal.
+    this._doorstroom = null;
+    this._bereik = "4";
     this._bezig = new Set();
     for (const veld of BEWAARD) if (GEHEUGEN[veld] !== undefined) this[veld] = GEHEUGEN[veld];
   }
@@ -228,8 +241,10 @@ class EnergiePanel extends HTMLElement {
     }
     if (this._herladen && hass.connected !== false) {
       this._herladen = false;
+      if (this._doorstroom) this._doorstroom.geladen = 0;
       this._laad();
     }
+    this._volgDoorstroom();
     this._volgLive();
     const sleutel = this._stateSleutel();
     if (sleutel !== this._sleutel) {
@@ -255,6 +270,8 @@ class EnergiePanel extends HTMLElement {
   }
 
   connectedCallback() {
+    // Metingen van toen het paneel dicht was, ontbreken.
+    if (this._doorstroom) this._doorstroom.geladen = 0;
     // Elke minuut: nieuwe vijfminutengrens of nieuwe dag oppikken.
     this._timer = setInterval(() => this._laad(), VERVERS_MS);
     this._resize = new ResizeObserver(() => {
@@ -418,6 +435,8 @@ class EnergiePanel extends HTMLElement {
     if (!p || p.grens !== grens || p.begin !== periodeBegin(this._periode)) taken.push(this._laadPeriode(this._periode, grens));
     if (["gas", "water"].includes(this._tab) && this._vorigJaar[`${this._tab}-${this._periode}`]?.dag !== middernacht()) taken.push(this._laadVorigJaar(this._tab, this._periode));
     if (this._tab === "stroom" && this._vastTarief("stroom") === null && !this._prijsPlanning() && (!this._prijzen || Date.now() - this._prijzen.geladen > PRIJS_MS)) taken.push(this._laadPrijzen());
+    const stroomId = this._extern("water_doorstroming");
+    if (this._tab === "water" && stroomId && (this._doorstroom?.id !== stroomId || Date.now() - this._doorstroom.geladen > DOORSTROOM_MS)) taken.push(this._laadDoorstroom(stroomId));
     if (!taken.length) return Promise.resolve();
     return Promise.all(taken).then(() => {
       this._bewaar();
@@ -640,6 +659,44 @@ class EnergiePanel extends HTMLElement {
       .map((rij) => ({ t: ms(rij.lu ?? rij.lc ?? rij.last_updated ?? rij.last_changed), v: getal(rij.s ?? rij.state) }))
       .filter((p) => Number.isFinite(p.t) && p.v !== null);
     this._prijzen = { geladen: nu, reeks };
+  }
+
+  // Doorstroming van water in het langste bereik. Een onbekende waarde blijft
+  // als null staan: daar is de lijn onderbroken.
+  async _laadDoorstroom(id) {
+    const nu = Date.now();
+    const ruw = await this._ws({
+      type: "history/history_during_period",
+      start_time: new Date(nu - DOORSTROOM_VENSTER).toISOString(),
+      end_time: new Date(nu).toISOString(),
+      entity_ids: [id],
+      minimal_response: true,
+      no_attributes: true,
+      significant_changes_only: false,
+    });
+    if (!ruw) return;
+    const punten = (ruw[id] || [])
+      .map((rij) => ({ t: ms(rij.lu ?? rij.lc ?? rij.last_updated ?? rij.last_changed), v: getal(rij.s ?? rij.state) }))
+      .filter((p) => Number.isFinite(p.t));
+    // Wat tijdens het laden live binnenkwam, erachter.
+    const tot = punten.length ? punten[punten.length - 1].t : 0;
+    const eigen = this._doorstroom?.id === id ? this._doorstroom.punten.filter((p) => p.t > tot) : [];
+    this._doorstroom = { id, geladen: nu, punten: [...punten, ...eigen] };
+    this._volgDoorstroom();
+  }
+
+  // Elke nieuwe meting van de doorstroming erbij; het laatste punt van voor
+  // het venster blijft staan, want die waarde geldt nog aan het begin.
+  _volgDoorstroom() {
+    const d = this._doorstroom;
+    const st = d && this._st(d.id);
+    const t = ms(st?.last_updated);
+    if (!Number.isFinite(t)) return;
+    const { punten } = d;
+    if (punten.length && punten[punten.length - 1].t >= t) return;
+    punten.push({ t, v: getal(st.state) });
+    const grens = Date.now() - DOORSTROOM_VENSTER;
+    while (punten.length > 2 && punten[1].t < grens) punten.shift();
   }
 
   // Elke nieuwe meting van het netvermogen bewaren (alleen het venster).
@@ -868,8 +925,12 @@ class EnergiePanel extends HTMLElement {
   // Actuele doorstroming in L/min.
   _doorstroming() {
     const n = this._rolGetal("water_doorstroming");
-    if (n === null) return null;
-    return n * (PER_MINUUT[this._st(this._extern("water_doorstroming"))?.attributes?.unit_of_measurement] ?? 1);
+    return n === null ? null : n * this._perMinuut();
+  }
+
+  // Factor van de eenheid van de doorstroomsensor naar L/min.
+  _perMinuut() {
+    return PER_MINUUT[this._st(this._extern("water_doorstroming"))?.attributes?.unit_of_measurement] ?? 1;
   }
 
   // Vakken (staven) voor de grafiek; het lopende vak = realtime totaal − de rest.
@@ -922,6 +983,11 @@ class EnergiePanel extends HTMLElement {
         break;
       case "weergave":
         this._weergave = { ...this._weergave, [this._tab]: waarde };
+        this._bewaar();
+        this._render();
+        break;
+      case "bereik":
+        this._bereik = waarde;
         this._bewaar();
         this._render();
         break;
@@ -1914,6 +1980,96 @@ class EnergiePanel extends HTMLElement {
     </div>`;
   }
 
+  _doorstroomKaart() {
+    if (!this._extern("water_doorstroming")) return "";
+    const keuze = BEREIKEN.map(([id, naam]) => `<button class="${id === this._bereik ? "actief" : ""}" data-actie="bereik" data-waarde="${id}" role="radio" aria-checked="${id === this._bereik}">${naam}</button>`);
+    return `<section class="kaart">
+        <div class="rij"><h2>Doorstroming</h2><div class="segment vier bereik" role="radiogroup" aria-label="Tijdschaal">${keuze.join("")}</div></div>
+        <div class="grafiek">${this._doorstroomGrafiek(this._grafiekBreedte)}</div>
+      </section>`;
+  }
+
+  // Doorstroming als traplijn: een waarde geldt tot de volgende meting.
+  _doorstroomGrafiek(breedte) {
+    const d = this._doorstroom;
+    if (!d || d.id !== this._extern("water_doorstroming")) return '<p class="sub">Laden…</p>';
+    const t1 = Date.now();
+    const t0 = t1 - Number(this._bereik) * UUR;
+    const factor = this._perMinuut();
+    // Stukken met een vaste waarde, afgekapt op het venster.
+    const stukken = [];
+    d.punten.forEach((p, i) => {
+      const van = Math.max(t0, p.t);
+      const tot = Math.min(t1, d.punten[i + 1]?.t ?? t1);
+      if (tot > van) stukken.push({ van, tot, v: p.v === null ? null : Math.max(0, p.v * factor) });
+    });
+    if (!stukken.some((s) => s.v !== null)) return '<p class="sub">Geen metingen in deze periode.</p>';
+    const W = Math.max(280, Math.round(breedte));
+    const H = W < 500 ? 170 : 200;
+    const m = { l: 36, r: 8, t: 20, b: 22 };
+    const xt = (t) => m.l + ((t - t0) / (t1 - t0)) * (W - m.l - m.r);
+    const hi = Math.max(1, ...stukken.map((s) => s.v ?? 0));
+    const stap = [0.5, 1, 2, 5, 10, 20, 50].find((s) => hi / s <= 4) || 100;
+    const boven = Math.ceil(hi / stap) * stap;
+    const y = (v) => m.t + (1 - v / boven) * (H - m.t - m.b);
+    const delen = [];
+    for (let v = 0; v <= boven + 1e-9; v += stap) {
+      delen.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" class="${v === 0 ? "nul-lijn" : "raster-lijn"}"/>`);
+      delen.push(`<text x="${m.l - 5}" y="${y(v) + 4}" class="as as-l">${fmt(v, stap < 1 ? 1 : 0)}</text>`);
+    }
+    // Aaneengesloten reeksen; een onbekende waarde onderbreekt de lijn.
+    const reeksen = [];
+    let reeks = null;
+    for (const s of stukken) {
+      if (s.v === null) reeks = null;
+      else if (reeks) reeks.push(s);
+      else reeksen.push((reeks = [s]));
+    }
+    for (const r of reeksen) {
+      const pad = r.map((s, i) => `${i ? "V" : `M${xt(s.van).toFixed(1)} `}${y(s.v).toFixed(1)}H${xt(s.tot).toFixed(1)}`).join("");
+      delen.push(`<path d="${pad}V${y(0).toFixed(1)}H${xt(r[0].van).toFixed(1)}Z" class="vlak-water"/>`);
+      delen.push(`<path d="${pad}" class="lijn lijn-water"/>`);
+    }
+    delen.push(this._tijdas(W, H, m, t0, t1, xt));
+    delen.push(`<text x="${m.l - 5}" y="10" class="as as-l">L/min</text>`);
+    const svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Doorstroming van water, afgelopen ${this._bereik} uur, hoogste ${fmt(Math.max(...stukken.map((s) => s.v ?? 0)), 1)} L/min">${delen.join("")}</svg>`;
+    return this._tipVak("doorstroming", W, svg, (x) => {
+      if (x < m.l || x > W - m.r) return null;
+      // Een tap van enkele seconden is smaller dan een pixel: de hoogste
+      // waarde vlak rond de muis tonen.
+      const perPx = (t1 - t0) / (W - m.l - m.r);
+      const t = t0 + (x - m.l) * perPx;
+      const rond = stukken.filter((s) => s.v !== null && s.tot > t - 2 * perPx && s.van < t + 2 * perPx);
+      if (!rond.length) return null;
+      const top = rond.reduce((a, s) => (s.v > a.v ? s : a));
+      const tijd = Math.min(Math.max(t, top.van), top.tot);
+      return {
+        html: `<div class="kopregel">${esc(this._tijd(tijd))}</div>
+          <div class="waarde"><i style="background:var(--en-water)"></i>doorstroming<b>${fmt(top.v, 1)} L/min</b></div>`,
+        vlak: { x1: Math.max(m.l, x - 2), x2: Math.min(W - m.r, x + 2), boven: m.t, onder: H - m.b },
+        boven: m.t,
+      };
+    });
+  }
+
+  _tijdas(W, H, m, t0, t1, xt) {
+    const uren = (t1 - t0) / UUR;
+    const stap = uren <= 6 ? (W < 500 ? 2 : 1) : uren <= 12 ? (W < 500 ? 3 : 2) : W < 500 ? 6 : 3;
+    const delen = [];
+    const eerste = new Date(t0);
+    eerste.setMinutes(0, 0, 0);
+    for (let t = eerste.getTime() + UUR; t < t1; t += UUR) {
+      const uur = Number(new Date(t).toLocaleString("en-GB", { timeZone: this._tz, hour: "2-digit", hourCycle: "h23" }));
+      const x = xt(t);
+      // Tegen de rand zou het label worden afgesneden.
+      if (uur % stap !== 0 || x > W - 16) continue;
+      const tekst = uur === 0 ? this._tijd(t, { weekday: "short" }) : `${String(uur).padStart(2, "0")}:00`;
+      delen.push(`<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${H - m.b}" y2="${H - m.b + 4}" class="raster-lijn"/>`);
+      delen.push(`<text x="${x.toFixed(1)}" y="${H - 6}" class="as as-m">${tekst}</text>`);
+    }
+    return delen.join("");
+  }
+
   _waterTab() {
     const b = this._bronnen;
     const c = this._cijfers();
@@ -1955,6 +2111,7 @@ class EnergiePanel extends HTMLElement {
           ${prijs === null ? "" : `<div class="sub">tarief € ${fmt(prijs, 3)}/m³</div>`}
         </div>
       </section>
+      ${this._doorstroomKaart()}
       ${this._segment()}
       <section class="raster">
         ${this._tegel(`Water ${this._periodeNaam()}`, water(c?.water), vj ? `vorig jaar t/m vandaag ${gemeten === null ? "ongeveer " : ""}${water(vj)} ${chip}` : "", "var(--en-water)")}
@@ -2284,6 +2441,8 @@ const CSS = `
   .segment.twee { grid-template-columns: 1fr 1fr; flex: none; }
   .segment.twee button { padding: 0 14px; }
   .segment.vier { grid-template-columns: repeat(4, 1fr); background: var(--en-kaart); }
+  .segment.bereik { background: none; }
+  .segment.bereik button { padding: 0 12px; white-space: nowrap; }
   .segment button { min-height: 38px; border: none; background: transparent; color: var(--primary-text-color); font: inherit; font-size: 14px; cursor: pointer; padding: 0 4px; }
   .segment button.actief { background: var(--en-groen-vol); color: var(--en-op-groen); }
 
@@ -2344,6 +2503,8 @@ const CSS = `
   .balk-terug { fill: var(--en-terug); }
   .balk-gas { fill: var(--en-gas); }
   .balk-water { fill: var(--en-water); }
+  .lijn-water { stroke: var(--en-water); stroke-width: 1.5; }
+  .vlak-water { fill: var(--en-water); fill-opacity: .18; }
   .balk-vast { fill: var(--en-vast); }
   .lopend { opacity: .6; }
   .legenda { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12px; color: var(--secondary-text-color); }
